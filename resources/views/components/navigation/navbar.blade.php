@@ -1,5 +1,6 @@
 <!-- h-16 + shrink-0 keeps this band the same height as the sidebar's logo strip. -->
-<div class="flex shrink-0 items-center justify-between h-16 bg-base-100 border-b border-base-300">
+<!-- sticky: the page scrolls inside the column this sits in, so it holds at the top once scrolled past. -->
+<div class="sticky top-0 z-20 flex shrink-0 items-center justify-between h-16 bg-base-100 border-b border-base-300">
 	<div class="flex items-center pl-4 pt-2 pb-2 gap-x-4">
 		<label for="menu-toggle"
 			class="md:hidden mr-4 bg-[#2E7D32] text-white p-2 rounded focus:outline-none cursor-pointer">

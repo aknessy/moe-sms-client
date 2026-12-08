@@ -6,6 +6,7 @@
     $tones = [
         'approved' => 'border-[#2E7D32]/40 bg-[#2E7D32]/10 text-[#1B5E20]',
         'declined' => 'border-error/40 bg-error/10 text-error',
+        'cancelled' => 'border-warning/40 bg-warning/10 text-warning',
         'pending' => 'border-base-300 bg-base-200 text-base-content/70',
     ];
 @endphp

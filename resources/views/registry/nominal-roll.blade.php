@@ -6,7 +6,19 @@
                              :count="$staff->total()">
                 <x-registry.search :action="route('nominal-roll')" :value="$search" :total="$staff->total()"
                                   placeholder="Search by name, file or computer number, department or state">
-                    <button type="button" onclick="window.print()" class="btn btn-sm btn-cta-outline px-4">Print</button>
+                    <div class="flex items-center gap-2">
+                        {{-- Everything the search matches, not just this page. --}}
+                        <details class="relative">
+                            <summary class="btn btn-sm px-4 shadow-md cursor-pointer list-none border-[#212121] bg-[#212121] text-white hover:border-[#000] hover:bg-[#000]">Download</summary>
+                            <div class="absolute right-0 z-10 mt-1 w-40 overflow-hidden rounded-md border border-base-300 bg-white text-xs shadow-lg">
+                                <a href="{{ route('nominal-roll.export', array_filter(['format' => 'xlsx', 'q' => $search])) }}"
+                                   class="block px-3 py-2 text-base-content/80 hover:bg-base-200">Excel (.xlsx)</a>
+                                <a href="{{ route('nominal-roll.export', array_filter(['format' => 'pdf', 'q' => $search])) }}"
+                                   class="block px-3 py-2 text-base-content/80 hover:bg-base-200">PDF (.pdf)</a>
+                            </div>
+                        </details>
+                        <button type="button" onclick="window.print()" class="btn btn-sm btn-cta-outline px-4">Print</button>
+                    </div>
                 </x-registry.search>
 
                 {{-- More columns than fit, so the table scrolls sideways.
@@ -14,7 +26,7 @@
                      rank. --}}
                 <x-registry.table wide
                                   :headings="['S/N', 'File / Computer No.', 'Surname', 'First Name', 'Other Names', 'Gender',
-                                              'Department', 'Rank', 'GL / Step', 'Date of Birth', 'Date of Confirmation',
+                                              'Department', 'Rank', 'GL / Step', 'Educational/Professional Qualifications', 'Date of Birth', 'Date of Confirmation',
                                               'Phone Number', 'State of Origin', 'LGA of Origin', 'LGA of Posting',
                                               'PFA', 'RSA PIN', 'Bank & Account Number', 'Year of Retirement',
                                               'Mode of Retirement']"
@@ -31,6 +43,8 @@
                             <td class="px-3 py-2">{{ $person->department ?: '—' }}</td>
                             <td class="px-3 py-2">{{ $person->rank ?: '—' }}</td>
                             <td class="px-3 py-2">{{ $person->grade_step }}</td>
+                            {{-- Every qualification on record, in the one cell. --}}
+                            <td class="min-w-[16rem] px-3 py-2">{{ $person->qualifications_summary ?: '—' }}</td>
                             <td class="px-3 py-2">{{ $person->date_of_birth }}</td>
                             <td class="px-3 py-2">{{ $person->date_of_confirmation ?: '—' }}</td>
                             <td class="px-3 py-2">{{ $person->phone_number ?: '—' }}</td>

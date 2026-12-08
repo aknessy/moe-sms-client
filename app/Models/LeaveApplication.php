@@ -51,7 +51,49 @@ class LeaveApplication extends Model
         'pending' => 'Pending',
         'approved' => 'Approved',
         'declined' => 'Declined',
+        'cancelled' => 'Cancelled',
     ];
+
+    /**
+     * An application nobody decided before the day the officer was to proceed
+     * is cancelled, and the officer told so they can apply again. Approved
+     * and declined ones are settled and left alone.
+     *
+     * @return int how many were cancelled
+     */
+    public static function cancelLapsed(): int
+    {
+        $count = 0;
+
+        static::with('staff')
+            ->where('status', 'pending')
+            ->whereDate('effective_date', '<', now()->toDateString())
+            ->each(function (self $application) use (&$count) {
+                $application->update(['status' => 'cancelled']);
+                $application->notifyApplicantOfCancellation();
+                $count++;
+            });
+
+        return $count;
+    }
+
+    /** Tell the officer it lapsed undecided, and that they may apply again. */
+    public function notifyApplicantOfCancellation(): int
+    {
+        $applicant = User::where('basic_information_ulid', $this->basic_information_ulid)->first();
+
+        if ($applicant === null) {
+            return 0;
+        }
+
+        return Notification::send(
+            [$applicant],
+            "Your {$this->leave_type} application was cancelled",
+            "It was not decided before {$this->effective_date}, the day you were to proceed. "
+                . 'Please apply again with a new date.',
+            route('my-leave'),
+        );
+    }
 
     public function uniqueIds(): array
     {

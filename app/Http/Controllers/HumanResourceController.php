@@ -115,6 +115,9 @@ class HumanResourceController extends Controller
 
     public function leave(Request $request)
     {
+        // Don't wait for the nightly run: whatever has lapsed is cancelled now.
+        LeaveApplication::cancelLapsed();
+
         // Everyone's applications, in whatever standing is asked for. Anything
         // that is not one of the statuses shows the lot.
         $status = $request->query('status');

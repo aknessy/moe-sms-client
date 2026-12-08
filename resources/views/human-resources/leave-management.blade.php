@@ -85,11 +85,11 @@
                     @endforeach
                 </div>
 
-                {{-- Eight columns, and a name and a leave type that are both
+                {{-- Nine columns, and a name and a leave type that are both
                      as long as they are: wide, so the table scrolls sideways
                      rather than wrapping every cell onto three lines. --}}
                 <x-registry.table wide
-                                  :headings="['S/N', 'Staff Name', 'Grade Level', 'Effective Date', 'No. of Days', 'Resumption Date', 'Status', 'Action']"
+                                  :headings="['S/N', 'Staff Name', 'Grade Level', 'Type of Leave', 'Effective Date', 'No. of Days', 'Resumption Date', 'Status', 'Action']"
                                   :empty="$status === null
                                         ? 'No leave applications yet.'
                                         : 'No applications are ' . strtolower($statuses[$status]) . '.'">
@@ -102,6 +102,7 @@
                                 <span class="block text-base-content/50">{{ $application->staff?->staff_number }}</span>
                             </td>
                             <td class="px-3 py-2">{{ $application->staff?->grade_level_label ?: '—' }}</td>
+                            <td class="px-3 py-2">{{ $application->leave_type }}</td>
                             <td class="px-3 py-2">{{ $application->effective_date }}</td>
                             <td class="px-3 py-2">{{ $application->days }}</td>
                             <td class="px-3 py-2">{{ $application->resumption_date }}</td>

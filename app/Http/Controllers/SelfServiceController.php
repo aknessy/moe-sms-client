@@ -66,6 +66,9 @@ class SelfServiceController extends Controller
 
     public function leave()
     {
+        // Don't wait for the nightly run: whatever has lapsed is cancelled now.
+        LeaveApplication::cancelLapsed();
+
         $staff = $this->staff();
 
         return $this->page('self-service/leave', 'Leave Management', 'my-leave', [

@@ -38,7 +38,8 @@ class LeaveVisibilityTest extends TestCase
         return LeaveApplication::create(array_merge([
             'basic_information_ulid' => $staff->ulid,
             'leave_type' => 'Annual Leave',
-            'effective_date' => '2026-11-02',
+            // A start date still ahead: one already past would be cancelled.
+            'effective_date' => now()->addMonth()->toDateString(),
             'days' => 21,
         ], $overrides));
     }

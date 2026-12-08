@@ -124,6 +124,7 @@ Route::middleware(['auth.session', 'within.role'])->prefix('dashboard')->group(f
 
     Route::prefix('registry')->group(function(){
         Route::get('/nominal-roll', [StaffController::class, 'nominal_roll'])->name('nominal-roll');
+        Route::get('/nominal-roll/export', [StaffController::class, 'nominal_roll_export'])->name('nominal-roll.export');
         Route::get('/bio-data', [StaffController::class, 'bio_data'])->name('bio-data');
 
         Route::get('/posting-deployment', [StaffController::class, 'posting_deployment'])->name('posting-deployment');

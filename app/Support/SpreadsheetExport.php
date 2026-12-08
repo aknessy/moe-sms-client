@@ -48,6 +48,32 @@ class SpreadsheetExport
         ]);
     }
 
+    /**
+     * The same table as a PDF, landscape on A3 so a wide roll stays legible.
+     *
+     * @param  array<int, string>  $headings
+     * @param  iterable<int, array<int, mixed>>  $rows
+     */
+    public static function pdf(string $filename, string $title, array $headings, iterable $rows)
+    {
+        $html = view('exports.table-pdf', [
+            'title' => $title,
+            'headings' => $headings,
+            'rows' => $rows,
+            'generated' => now()->format('d M Y'),
+        ])->render();
+
+        $dompdf = new \Dompdf\Dompdf();
+        $dompdf->loadHtml($html);
+        $dompdf->setPaper('A3', 'landscape');
+        $dompdf->render();
+
+        return response($dompdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+        ]);
+    }
+
     /** `deceased-officers-2025-2026-10-22.xlsx` */
     public static function filename(string $stem, ?string $qualifier = null): string
     {

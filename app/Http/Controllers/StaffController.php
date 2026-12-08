@@ -20,6 +20,7 @@ use App\Models\StaffQuery;
 use App\Models\State;
 use App\Support\PromotionDue;
 use App\Support\PostingContext;
+use App\Support\SpreadsheetExport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -596,6 +597,7 @@ class StaffController extends Controller
             // Grouped by standing rather than listed alphabetically: senior
             // officers first, and alphabetical within each grade and step.
             'staff' => $this->searchStaff($request->query('q'))
+                ->with('eduProgress')
                 ->inActiveService()
                 ->reorder()
                 ->bySeniority()
@@ -606,6 +608,49 @@ class StaffController extends Controller
             // posting column.
             'postingContext' => $this->postingContext(),
         ]);
+    }
+
+    /**
+     * The nominal roll as a download, in Excel or PDF: the same officers and
+     * the same columns as the page, narrowed by the same search, but all of
+     * them rather than the one page on screen.
+     */
+    public function nominal_roll_export(Request $request){
+        $format = $request->query('format') === 'pdf' ? 'pdf' : 'xlsx';
+        $postings = $this->postingContext();
+
+        $rows = $this->searchStaff($request->query('q'))
+            ->with('eduProgress')
+            ->inActiveService()
+            ->reorder()
+            ->bySeniority()
+            ->orderBy('surname')
+            ->get()
+            ->values()
+            ->map(fn ($s, $i) => [
+                $i + 1, $s->staff_number, $s->surname, $s->firstname, $s->othernames,
+                $s->gender, $s->department, $s->rank, $s->grade_step,
+                $s->qualifications_summary,
+                $s->date_of_birth, $s->date_of_confirmation, $s->phone_number,
+                $s->state?->name, $s->lga?->lga_name, $postings[$s->ulid]['lga'] ?? null,
+                $s->pfa, $s->rsa, null,
+                $s->retiresOn()?->year, $s->mode_of_retirement_label,
+            ]);
+
+        $headings = ['S/N', 'File / Computer No.', 'Surname', 'First Name', 'Other Names', 'Gender',
+                     'Department', 'Rank', 'GL / Step', 'Educational/Professional Qualifications',
+                     'Date of Birth', 'Date of Confirmation',
+                     'Phone Number', 'State of Origin', 'LGA of Origin', 'LGA of Posting',
+                     'PFA', 'RSA PIN', 'Bank & Account Number', 'Year of Retirement',
+                     'Mode of Retirement'];
+
+        $filename = SpreadsheetExport::filename('nominal-roll');
+
+        if ($format === 'pdf') {
+            return SpreadsheetExport::pdf(str_replace('.xlsx', '.pdf', $filename), 'Nominal Roll', $headings, $rows);
+        }
+
+        return SpreadsheetExport::download($filename, 'Nominal Roll', $headings, $rows);
     }
 
     public function bio_data(Request $request){

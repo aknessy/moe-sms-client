@@ -400,6 +400,21 @@ class BasicInformation extends Model
      *
      * @return \Illuminate\Support\Collection<array{type: ?string, qualification: ?string, institution: ?string, year: ?string, start_date: ?string, end_date: ?string}>
      */
+    /**
+     * Every qualification on one line, for a column on the nominal roll:
+     * "B.Sc. Accounting (University of Calabar, 2012); ICAN (ICAN, 2015)".
+     */
+    public function getQualificationsSummaryAttribute(): string
+    {
+        return $this->qualifications()
+            ->map(function ($q) {
+                $where = collect([$q['institution'], $q['year']])->filter()->implode(', ');
+
+                return $q['qualification'] . ($where !== '' ? " ({$where})" : '');
+            })
+            ->implode('; ');
+    }
+
     public function qualifications()
     {
         return $this->eduProgress
