@@ -88,8 +88,45 @@ final class ReportingAuthority
      */
     public static function isGapDelegate(?User $viewer): bool
     {
-        return GapDelegate::holds($viewer);
+        return GapDelegate::headRoleOf($viewer) === self::HOD_GAP_ROLE;
     }
+
+    /** An officer HOD Finance & Account has designated: the same limits, at their desk. */
+    public static function isFinanceDelegate(?User $viewer): bool
+    {
+        return GapDelegate::headRoleOf($viewer) === Menu::FINANCE_HEAD_ROLE;
+    }
+
+    public static function isFinanceHead(?User $viewer): bool
+    {
+        return $viewer?->role === Menu::FINANCE_HEAD_ROLE;
+    }
+
+    /** The head of Finance & Account, or the officer they designated. */
+    public static function atFinanceDesk(?User $viewer): bool
+    {
+        return self::isFinanceHead($viewer) || self::isFinanceDelegate($viewer);
+    }
+
+    /**
+     * Whether this account may read this officer's report from the Finance
+     * desk: their own, or an officer of the department they answer for.
+     */
+    public static function mayReadReportOf(?User $viewer, ?BasicInformation $staff): bool
+    {
+        if ($viewer === null || $staff === null) {
+            return false;
+        }
+
+        return $viewer->basic_information_ulid === $staff->ulid
+            || GapDesk::includes($staff, GapDesk::department($viewer));
+    }
+
+    /** The sections a reporting officer writes: where the head of a department acts on their staff's report. */
+    public const REPORTING_SECTIONS = [
+        'self-reporting', 'character-traits', 'leadership-traits', 'general-remarks',
+        'suggestions', 'reporting-officer-declaration',
+    ];
 
     /** The head of the department on their own staff record. */
     public static function headsOwnDepartment(?User $viewer): bool
@@ -123,9 +160,46 @@ final class ReportingAuthority
      */
     public static function readsOnly(?User $viewer, ?BasicInformation $staff): bool
     {
-        return self::atGapDesk($viewer)
+        return (self::atGapDesk($viewer) || self::atFinanceDesk($viewer))
             && $staff !== null
             && $viewer->basic_information_ulid !== $staff->ulid;
+    }
+
+    /**
+     * Whether this section of this officer's report is only to be read by this
+     * account. HOD GAP acts on Suggestions and reads the rest; the head of
+     * Finance & Account acts on the reporting officer's sections for their own
+     * department's staff and reads the rest; a delegate only reads.
+     */
+    public static function readsOnlyOn(?User $viewer, ?BasicInformation $staff, ?string $section): bool
+    {
+        if (! self::readsOnly($viewer, $staff)) {
+            return false;
+        }
+
+        if (self::isFinanceHead($viewer)) {
+            return ! in_array($section, self::REPORTING_SECTIONS, true);
+        }
+
+        if (self::atGapDesk($viewer)) {
+            return $section !== 'suggestions';
+        }
+
+        return true;
+    }
+
+    /**
+     * May this account write a section it does not own on another officer's
+     * report? Only as the superior that section belongs to: `comment` for the
+     * reporting officer's sections, `suggestions` for HOD GAP's and theirs.
+     */
+    public static function mayActAs(?User $viewer, ?BasicInformation $staff, string $acting): bool
+    {
+        return match ($acting) {
+            'comment' => self::mayCommentOn($viewer, $staff),
+            'suggestions' => self::mayActOnSuggestions($viewer, $staff),
+            default => false,
+        };
     }
 
     /** The desks above the reporting officers: they countersign, rather than report. */
@@ -172,8 +246,8 @@ final class ReportingAuthority
 
         // HOD GAP is a staff member first, so their own report is theirs to
         // declare on too.
-        return (in_array($viewer->role, [self::STAFF_ROLE, self::HOD_GAP_ROLE], true)
-                || self::isGapDelegate($viewer))
+        return (in_array($viewer->role, [self::STAFF_ROLE, self::HOD_GAP_ROLE, Menu::FINANCE_HEAD_ROLE], true)
+                || GapDelegate::holds($viewer))
             && $viewer->basic_information_ulid === $staff->ulid;
     }
 }

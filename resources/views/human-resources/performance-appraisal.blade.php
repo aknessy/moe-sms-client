@@ -114,10 +114,16 @@
                         @else
                             {{-- A section renders its own partial where it has one,
                                  and says so plainly where it has not. --}}
-                            @if ($readOnly)
+                            @if ($viewingAnother)
                                 <p class="mb-0 mt-3 rounded-md bg-base-200 px-3 py-2 text-xs text-base-content/70">
                                     @if (\App\Support\ReportingAuthority::isGapDelegate(auth()->user()))
                                         You are reading another officer's report. Signing and acting on it is HOD GAP's.
+                                    @elseif (\App\Support\ReportingAuthority::isFinanceDelegate(auth()->user()))
+                                        You are reading another officer's report. Signing and acting on it is HOD Finance &amp; Account's.
+                                    @elseif (\App\Support\ReportingAuthority::isFinanceHead(auth()->user()))
+                                        You are reading one of your department's reports. You act on the reporting officer's
+                                        sections: Self Reporting comments, Character Traits, Leadership Traits, General Remarks,
+                                        Suggestions and the Reporting Officer Declaration.
                                     @else
                                         You are reading another officer's report. The only part you act on is
                                         Suggestions (By Superior Officer).
@@ -125,9 +131,9 @@
                                 </p>
                             @endif
 
-                            {{-- Disabled wholesale rather than section by section: the
-                                 one HOD GAP may act on stays open. --}}
-                            <fieldset class="m-0 min-w-0 border-0 p-0" @disabled($readOnly && $section !== 'suggestions')>
+                            {{-- Disabled wholesale rather than section by section: a
+                                 section the account acts on stays open. --}}
+                            <fieldset class="m-0 min-w-0 border-0 p-0" @disabled($readOnly)>
                                 @includeFirst([
                                     'human-resources.appraisal.' . $section,
                                     'human-resources.appraisal.not-built',

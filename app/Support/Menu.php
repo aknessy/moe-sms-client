@@ -26,7 +26,13 @@ class Menu
      * sees the whole menu; their remits will be narrowed when they are
      * decided.
      */
-    public const SELF_SERVICE_ROLES = ['User'];
+    public const SELF_SERVICE_ROLES = ['User', self::FINANCE_HEAD_ROLE];
+
+    /**
+     * The head of Finance & Account works as a staff member first — the whole
+     * staff menu — with Finance/Account added to it, and nothing else.
+     */
+    public const FINANCE_HEAD_ROLE = 'HOD Finance & Account';
 
     /** Reachable by anyone signed in, menu or no menu. */
     public const ALWAYS_ALLOWED = [
@@ -45,7 +51,16 @@ class Menu
 
     public static function isSelfService(?User $user): bool
     {
-        return in_array($user?->role, self::SELF_SERVICE_ROLES, true);
+        return in_array($user?->role, self::SELF_SERVICE_ROLES, true)
+            // The officer the head of Finance & Account has designated works from
+            // the same menu, bar what is the head's alone.
+            || ReportingAuthority::isFinanceDelegate($user);
+    }
+
+    /** The head of Finance & Account, or the officer they designated. */
+    public static function isFinanceDesk(?User $user): bool
+    {
+        return ReportingAuthority::atFinanceDesk($user);
     }
 
     /** The page this account lands on when it has asked for nothing else. */
@@ -97,6 +112,7 @@ class Menu
      */
     public const HOD_GAP_DENIED = [
         'salary-structure', 'payroll', 'arrears-variations', 'remittances',
+        'staff-accounts', 'staff-accounts.store', 'staff-accounts.transfer', 'staff-accounts.review',
         // Nothing under ICT/Voter Registry is theirs.
         'voter-registry', 'adhoc-staff', 'voter-registration', 'polling-units', 'device-register',
     ];
@@ -109,6 +125,10 @@ class Menu
     public static function deniedRoutesFor(?User $user): array
     {
         $denied = self::isAdministrator($user) ? [] : self::ADMINISTRATOR_ONLY;
+
+        if (! self::mayAccessStaffAccounts($user)) {
+            $denied = array_merge($denied, self::STAFF_ACCOUNTS_ROUTES);
+        }
 
         if (ReportingAuthority::atGapDesk($user)) {
             $denied = array_merge($denied, self::HOD_GAP_DENIED);
@@ -135,14 +155,36 @@ class Menu
         return $user?->role === User::ADMIN_ROLE;
     }
 
-    /** The menu without what only the Administrator may open. */
-    private static function withoutAdministratorOnly(array $menu): array
+    /**
+     * Where officers' bank accounts, and the banks they are held with, are
+     * kept: the Administrator and the head of Finance & Account see them, and
+     * nobody else.
+     */
+    public const STAFF_ACCOUNTS_ROUTES = [
+        'staff-accounts', 'staff-accounts.store', 'staff-accounts.transfer', 'staff-accounts.review',
+        'banks', 'banks.store', 'banks.update', 'banks.remove',
+    ];
+
+    public const STAFF_ACCOUNTS_ROLES = [User::ADMIN_ROLE, 'HOD Finance & Account'];
+
+    public static function mayKeepStaffAccounts(?User $user): bool
     {
+        return in_array($user?->role, self::STAFF_ACCOUNTS_ROLES, true);
+    }
+
+    /** The menu without what this account may not open. */
+    private static function withoutRestricted(array $menu, ?User $user): array
+    {
+        $hidden = array_merge(
+            self::isAdministrator($user) ? [] : self::ADMINISTRATOR_ONLY,
+            self::mayAccessStaffAccounts($user) ? [] : self::STAFF_ACCOUNTS_ROUTES,
+        );
+
         foreach ($menu as &$group) {
             if (isset($group['children'])) {
                 $group['children'] = array_values(array_filter(
                     $group['children'],
-                    fn ($child) => ! in_array($child['route'] ?? null, self::ADMINISTRATOR_ONLY, true),
+                    fn ($child) => ! in_array($child['route'] ?? null, $hidden, true),
                 ));
             }
         }
@@ -155,12 +197,14 @@ class Menu
     public static function forUser(?User $user): array
     {
         if (self::isSelfService($user)) {
-            return self::selfService();
+            return self::isFinanceDesk($user)
+                ? self::forFinanceDesk(self::selfService(), ReportingAuthority::isFinanceHead($user))
+                : self::selfService();
         }
 
         if (ReportingAuthority::atGapDesk($user)) {
-            return self::withoutAdministratorOnly(
-                self::forHodGap(self::full(), ReportingAuthority::isHodGap($user)));
+            return self::withoutRestricted(
+                self::forHodGap(self::full(), ReportingAuthority::isHodGap($user)), $user);
         }
 
         $menu = self::full();
@@ -177,7 +221,81 @@ class Menu
             unset($group);
         }
 
-        return self::isAdministrator($user) ? $menu : self::withoutAdministratorOnly($menu);
+        return self::withoutRestricted($menu, $user);
+    }
+
+    /**
+     * The staff menu with Finance/Account beside it. Their own payslip is
+     * already in Finance/Account (Pay Slip), so it is not offered again under
+     * Accounts; Banks, which they keep, sits with the rest of Finance.
+     */
+    private static function forFinanceDesk(array $staffMenu, bool $isHead = true): array
+    {
+        $finance = collect(self::full())->firstWhere('label', 'Finance/Account');
+        $finance['children'][] = ['label' => 'Banks', 'route' => 'banks',
+                                  'also' => ['banks.store', 'banks.update', 'banks.remove']];
+
+        // Their own leave, and their department's applications, under the one
+        // Leave Management heading — the staff menu already has an entry by
+        // that name, so it becomes this group. The roster is the department's
+        // too, and reminders about it land there.
+        $leave = [
+            'label' => 'Leave Management',
+            'icon' => 'users',
+            'children' => [
+                ['label' => 'My Leave', 'route' => 'my-leave',
+                 'also' => ['my-leave.store', 'my-leave.show']],
+                ['label' => 'Department Leave', 'route' => 'hr-leave',
+                 'also' => ['hr-leave.store', 'hr-leave.show']],
+                ['label' => 'Leave Roster', 'route' => 'leave-roster',
+                 'also' => ['leave-roster.store', 'leave-roster.remove']],
+            ],
+        ];
+
+        $menu = [];
+
+        foreach ($staffMenu as $group) {
+            if ($group['label'] === 'Leave Management') {
+                $menu[] = $leave;
+                continue;
+            }
+
+            if ($group['label'] === 'Accounts') {
+                $group['children'] = array_values(array_filter(
+                    $group['children'],
+                    fn ($child) => ($child['route'] ?? null) !== 'my-payslip',
+                ));
+            }
+
+            $menu[] = $group;
+
+            if ($group['label'] === 'Accounts') {
+                $menu[] = $finance;
+
+                // Designating someone to act alongside them is the head's alone.
+                if ($isHead) {
+                    $menu[] = [
+                        'label' => 'Delegates',
+                        'icon' => 'users',
+                        'route' => 'gap-delegates',
+                        'also' => ['gap-delegates.store', 'gap-delegates.revoke'],
+                    ];
+                }
+            }
+        }
+
+        return $menu;
+    }
+
+    /**
+     * Whether this account may open Staff Accounts and Banks: the two who keep
+     * them, and the officer the head of Finance & Account has designated — who
+     * may work in them but not decide a staff request (see
+     * BankAccountChange::mayBeDecidedBy).
+     */
+    public static function mayAccessStaffAccounts(?User $user): bool
+    {
+        return self::mayKeepStaffAccounts($user) || ReportingAuthority::isFinanceDelegate($user);
     }
 
     /**
@@ -269,6 +387,9 @@ class Menu
         return array_values(array_unique(array_merge(
             self::routeNames(self::forUser($user)),
             self::ALWAYS_ALLOWED,
+            // Off the head of Finance's menu — Pay Slip is under Finance/Account
+            // for them — but still a staff page they may open.
+            self::isFinanceDesk($user) ? ['my-payslip'] : [],
         )));
     }
 
@@ -356,6 +477,9 @@ class Menu
                     // for a correction.
                     ['label' => 'Request Update', 'route' => 'my-record-amendment',
                      'also' => ['my-record-amendment.store']],
+                    // Where their pay goes, and a way to ask for another bank.
+                    ['label' => 'Bank Account', 'route' => 'my-bank-account',
+                     'also' => ['my-bank-account.store']],
                     ['label' => 'Change Password', 'route' => 'change-password',
                      'also' => ['change-password.store']],
                     // Update Photo is not here: it lives in the navbar's
@@ -443,6 +567,8 @@ class Menu
                     ['label' => 'Salary Structure', 'route' => 'salary-structure'],
                     ['label' => 'Allowances', 'route' => 'allowances'],
                     ['label' => 'Staff Deductions', 'route' => 'staff-deductions'],
+                    ['label' => 'Staff Accounts', 'route' => 'staff-accounts',
+                     'also' => ['staff-accounts.store', 'staff-accounts.transfer', 'staff-accounts.review']],
                     ['label' => 'Loans & Advances', 'route' => 'loans-advances'],
                     ['label' => 'Pay Roll', 'route' => 'payroll'],
                     ['label' => 'Pay Slip', 'route' => 'payslip'],
@@ -479,7 +605,10 @@ class Menu
                 'icon' => 'settings',
                 'children' => [
                     ['label' => 'Settings', 'route' => 'config',
-                     'also' => ['config.organisation', 'config.rules']],
+                     'also' => ['config.organisation', 'config.rules', 'config.printing']],
+                    // The Administrator's, and the head of Finance & Account's.
+                    ['label' => 'Banks', 'route' => 'banks',
+                     'also' => ['banks.store', 'banks.update', 'banks.remove']],
                     ['label' => 'Departments & Units', 'route' => 'departments',
                      'also' => ['config.departments', 'config.department-heads',
                                 'config.units', 'config.units.remove']],

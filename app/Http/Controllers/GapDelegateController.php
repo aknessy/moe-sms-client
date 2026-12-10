@@ -12,9 +12,9 @@ use App\Support\ReportingAuthority;
 use Illuminate\Http\Request;
 
 /**
- * HOD GAP designates the officers of their department — or posted to it — as
- * Registry Officers. A designated officer works alongside the head but
- * signs and approves nothing on their behalf.
+ * HOD GAP and HOD Finance & Account designate the officers of their
+ * department — or posted to it — as Registry Officers. A designated officer
+ * works alongside the head but signs and approves nothing on their behalf.
  */
 class GapDelegateController extends Controller
 {
@@ -22,10 +22,23 @@ class GapDelegateController extends Controller
     {
         $viewer = auth()->user();
 
-        abort_unless(ReportingAuthority::isHodGap($viewer), 403,
-            'Only HOD GAP designates Registry Officers.');
+        abort_unless(ReportingAuthority::isHodGap($viewer) || ReportingAuthority::isFinanceHead($viewer), 403,
+            'Only HOD GAP and HOD Finance & Account designate Registry Officers.');
 
         return $viewer;
+    }
+
+    /** The delegates this head designated: those designated by anyone of their department. */
+    private function delegatesOf(User $head)
+    {
+        $heads = BasicInformation::where('department', $this->department($head))->select('ulid');
+
+        return GapDelegate::query()->whereIn('designated_by', $heads);
+    }
+
+    private function headLabel(User $head): string
+    {
+        return ReportingAuthority::isFinanceHead($head) ? 'HOD Finance & Account' : 'HOD GAP';
     }
 
     /** The department the head answers for: the one on their own staff record. */
@@ -56,11 +69,12 @@ class GapDelegateController extends Controller
     public function index(Request $request)
     {
         $head = $this->requireHead();
-        $delegates = GapDelegate::with('staff')->get();
-        $delegateUlids = $delegates->pluck('basic_information_ulid');
+        $delegates = $this->delegatesOf($head)->with('staff')->get();
+        $delegateUlids = GapDelegate::pluck('basic_information_ulid');
 
         return view('gap-delegates', [
-            'page_title' => 'MOE | Staff Management - Registry Officer Delegates',
+            'page_title' => 'MOE | Staff Management - '
+                . (ReportingAuthority::isFinanceHead($head) ? 'Delegates' : 'Registry Officer Delegates'),
             'active_page' => 'gap-delegates',
             'uri_segments' => explode('/', $request->getRequestUri()),
             'app_version' => config('app.app_version'),
@@ -121,22 +135,29 @@ class GapDelegateController extends Controller
         $account->role = GapDelegate::ROLE;
         $account->save();
 
+        $finance = ReportingAuthority::isFinanceHead($head);
+
         Notification::send(
             [$account],
-            'You were designated a Registry Officer',
-            'HOD GAP designated you a Registry Officer. You work alongside them, but do not sign or approve on their behalf.',
+            $finance ? 'You were delegated to act alongside the head of Finance & Account' : 'You were designated a Registry Officer',
+            $finance
+                ? "{$this->headLabel($head)} delegated you to work alongside them. You do not sign or approve on their behalf."
+                : "{$this->headLabel($head)} designated you a Registry Officer. You work alongside them, but do not sign or approve on their behalf.",
             route('dashboard'),
         );
 
         return redirect()->route('gap-delegates')
-            ->with('status', "{$staff->surname} {$staff->firstname} is now a Registry Officer.");
+            ->with('status', $finance
+                ? "{$staff->surname} {$staff->firstname} is now your delegate."
+                : "{$staff->surname} {$staff->firstname} is now a Registry Officer.");
     }
 
     public function revoke(string $ulid)
     {
-        $this->requireHead();
+        $head = $this->requireHead();
 
-        $delegate = GapDelegate::where('basic_information_ulid', $ulid)->firstOrFail();
+        // Only one of their own: a head cannot withdraw the other desk's delegate.
+        $delegate = $this->delegatesOf($head)->where('basic_information_ulid', $ulid)->firstOrFail();
         $account = User::where('basic_information_ulid', $ulid)->first();
 
         // Back to the role they held before, not to a guess at one.

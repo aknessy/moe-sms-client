@@ -23,7 +23,7 @@ final class GapDesk
             return null;
         }
 
-        if (ReportingAuthority::isHodGap($user)) {
+        if (ReportingAuthority::isHodGap($user) || ReportingAuthority::isFinanceHead($user)) {
             return $user->staff?->department;
         }
 

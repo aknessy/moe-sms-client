@@ -6,8 +6,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * An officer HOD GAP has designated a Registry Officer: they work alongside
- * the head but cannot sign or approve on their behalf.
+ * An officer a department head — HOD GAP or HOD Finance & Account — has
+ * designated a Registry Officer: they work alongside the head but cannot sign
+ * or approve on their behalf.
  */
 class GapDelegate extends Model
 {
@@ -27,5 +28,21 @@ class GapDelegate extends Model
         return $user?->basic_information_ulid !== null
             && $user->actual_role === self::ROLE
             && static::where('basic_information_ulid', $user->basic_information_ulid)->exists();
+    }
+
+    /**
+     * The role of the head this account acts alongside: 'HOD GAP', 'HOD Finance
+     * & Account', or null where they are not a delegate. Read off whoever
+     * designated them, so it follows the head rather than being stored twice.
+     */
+    public static function headRoleOf(?User $user): ?string
+    {
+        if (! self::holds($user)) {
+            return null;
+        }
+
+        $designator = static::where('basic_information_ulid', $user->basic_information_ulid)->value('designated_by');
+
+        return User::where('basic_information_ulid', $designator)->first()?->actual_role;
     }
 }

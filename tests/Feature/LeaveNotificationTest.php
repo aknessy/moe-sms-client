@@ -299,6 +299,76 @@ class LeaveNotificationTest extends TestCase
         $this->assertSame(0, Notification::for($admin)->unread()->count());
     }
 
+    public function test_hovering_the_bell_previews_the_notices_and_clicking_it_goes_to_the_page(): void
+    {
+        $admin = $this->accountFor($this->officer(['surname' => 'Admin']), 'Administrator');
+        $this->apply($this->officer(['surname' => 'Listed']));
+
+        $html = $this->actingAs($admin)->get(route('hr-leave'))->getContent();
+
+        // The preview that hover opens.
+        $this->assertStringContainsString('data-notifications-panel', $html);
+        $this->assertStringContainsString('New leave application from Listed', $html);
+        $this->assertStringContainsString('Mark all as read', $html);
+
+        // The bell itself is a link to the full list, so that page keeps a way in.
+        $this->assertMatchesRegularExpression(
+            '/<a[^>]*href="' . preg_quote(route('notifications'), '/') . '"[^>]*title="Notifications"/', $html);
+    }
+
+    public function test_an_empty_dropdown_says_there_is_nothing_new(): void
+    {
+        $admin = $this->accountFor($this->officer(['surname' => 'Admin']), 'Administrator');
+
+        $this->actingAs($admin)->get(route('hr-leave'))
+            ->assertSee('No new notification');
+    }
+
+    public function test_once_everything_is_read_the_dropdown_says_there_is_nothing_new(): void
+    {
+        $admin = $this->accountFor($this->officer(['surname' => 'Admin']), 'Administrator');
+        $this->apply($this->officer(['surname' => 'Seen']));
+
+        $this->actingAs($admin)->get(route('hr-leave'))
+            ->assertSee('New leave application from Seen')->assertDontSee('No new notification');
+
+        $this->actingAs($admin)->post(route('notifications.read-all'));
+
+        // Read notices are not in the preview; they are on the page.
+        $this->actingAs($admin)->get(route('hr-leave'))
+            ->assertSee('No new notification')->assertDontSee('New leave application from Seen');
+    }
+
+    public function test_the_notifications_page_lists_everything_with_unread_at_the_top(): void
+    {
+        $admin = $this->accountFor($this->officer(['surname' => 'Admin']), 'Administrator');
+
+        // The read one is the newest, so ordering by time alone would put it first.
+        $old = Notification::create(['user_id' => $admin->id, 'title' => 'Old unread', 'body' => 'x']);
+        $old->forceFill(['created_at' => now()->subDays(3)])->save();
+        $read = Notification::create(['user_id' => $admin->id, 'title' => 'New but read', 'body' => 'x', 'read_at' => now()]);
+        $read->forceFill(['created_at' => now()])->save();
+        $newer = Notification::create(['user_id' => $admin->id, 'title' => 'Newer unread', 'body' => 'x']);
+        $newer->forceFill(['created_at' => now()->subDay()])->save();
+
+        $titles = $this->actingAs($admin)->get(route('notifications'))->assertOk()
+            ->viewData('notifications')->getCollection()->pluck('title')->all();
+
+        // Unread first (newest of them first), then what has been read.
+        $this->assertSame(['Newer unread', 'Old unread', 'New but read'], $titles);
+    }
+
+    public function test_marking_all_read_returns_to_the_page_it_was_done_from(): void
+    {
+        $admin = $this->accountFor($this->officer(['surname' => 'Admin']), 'Administrator');
+        $this->apply($this->officer(['surname' => 'One']));
+
+        $this->actingAs($admin)->from(route('hr-leave'))->post(route('notifications.read-all'))
+            ->assertRedirect(route('hr-leave'));
+
+        $this->assertSame(0, Notification::for($admin)->unread()->count());
+    }
+
     public function test_an_officer_on_the_user_role_may_read_their_notices(): void
     {
         // The menu does not carry notifications, but they are addressed to the

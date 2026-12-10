@@ -42,7 +42,9 @@ function filter(root, term) {
         if (match) shown += 1;
     });
 
-    root.querySelector(EMPTY).hidden = shown > 0;
+    // A picker with nobody in it shows its own "no staff" state instead.
+    const empty = root.querySelector(EMPTY);
+    if (empty) empty.hidden = shown > 0;
     setActive(root, null);
 }
 

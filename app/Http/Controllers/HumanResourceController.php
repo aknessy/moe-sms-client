@@ -22,6 +22,7 @@ use App\Models\SelfReportActivity;
 use App\Models\StaffQuery;
 use App\Models\State;
 use App\Support\Appraisal;
+use App\Support\GapDesk;
 use App\Support\LeaveLetter;
 use App\Support\Menu;
 use App\Support\PostingContext;
@@ -79,10 +80,15 @@ class HumanResourceController extends Controller
      * `staff` field in the url or the form happens to carry is ignored
      * rather than trusted.
      */
-    private function appraisalStaff(Request $request, bool $actsAsSuperior = false): BasicInformation
+    private function appraisalStaff(Request $request, ?string $actingAs = null): BasicInformation
     {
-        if (Menu::isSelfService(auth()->user())) {
-            $staff = auth()->user()->staff;
+        $user = auth()->user();
+
+        // A plain staff account reads and writes its own report and nobody's.
+        // The Finance desk is a staff account that also answers for its
+        // department, so it is handled below instead.
+        if (Menu::isSelfService($user) && ! ReportingAuthority::atFinanceDesk($user)) {
+            $staff = $user->staff;
 
             abort_if($staff === null, 403,
                 'This account is not linked to a staff record, so there is nothing of yours to show.');
@@ -90,12 +96,20 @@ class HumanResourceController extends Controller
             return $staff;
         }
 
-        $staff = BasicInformation::where('ulid', $request->input('staff'))->firstOrFail();
+        $staff = BasicInformation::where('ulid', $request->input('staff') ?: ($user->staff?->ulid))->firstOrFail();
 
-        // HOD GAP reads every report but may only write their own, or act
-        // on the Suggestions section of anyone's.
-        abort_if(! $actsAsSuperior && ReportingAuthority::readsOnly(auth()->user(), $staff), 403,
-            "HOD GAP may only act on the Suggestions of another officer's report.");
+        // The Finance desk reaches its own report and its department's.
+        abort_if(ReportingAuthority::atFinanceDesk($user) && ! ReportingAuthority::mayReadReportOf($user, $staff), 403,
+            "That officer is not in your department, or posted to it.");
+
+        // Reading another officer's report is not writing it. HOD GAP reads
+        // every report and acts only on Suggestions; the head of Finance &
+        // Account acts on the reporting officer's sections for their own
+        // department's staff; a delegate acts on none. A section that is
+        // theirs says so with `$actingAs`, and is checked against who they are.
+        abort_if(ReportingAuthority::readsOnly($user, $staff)
+            && ($actingAs === null || ! ReportingAuthority::mayActAs($user, $staff, $actingAs)), 403,
+            "You may only act on the sections of another officer's report that are yours.");
 
         return $staff;
     }
@@ -113,10 +127,35 @@ class HumanResourceController extends Controller
             ]);
     }
 
+    /**
+     * The officers whose leave this account sees, or null for everyone's.
+     *
+     * The head of Finance & Account, and the officer they designate, deal with
+     * their own department's applications and nobody else's.
+     *
+     * @return array<int, string>|null
+     */
+    private function leaveScope(): ?array
+    {
+        $user = auth()->user();
+
+        if (! ReportingAuthority::atFinanceDesk($user)) {
+            return null;
+        }
+
+        $department = GapDesk::department($user);
+
+        return BasicInformation::query()->get()
+            ->filter(fn ($s) => GapDesk::includes($s, $department))
+            ->pluck('ulid')->all();
+    }
+
     public function leave(Request $request)
     {
         // Don't wait for the nightly run: whatever has lapsed is cancelled now.
         LeaveApplication::cancelLapsed();
+
+        $scope = $this->leaveScope();
 
         // Everyone's applications, in whatever standing is asked for. Anything
         // that is not one of the statuses shows the lot.
@@ -127,6 +166,7 @@ class HumanResourceController extends Controller
             // Newest first: the applications waiting to be dealt with are the
             // ones just made.
             'applications' => LeaveApplication::with('staff')
+                ->when($scope !== null, fn ($q) => $q->whereIn('basic_information_ulid', $scope))
                 ->when($filtered, fn ($q) => $q->where('status', $status))
                 ->newestFirst()
                 ->paginate(self::PER_PAGE)
@@ -135,16 +175,21 @@ class HumanResourceController extends Controller
             // How many sit in each standing, so the tabs say what is behind
             // them before they are opened.
             'counts' => LeaveApplication::query()
+                ->when($scope !== null, fn ($q) => $q->whereIn('basic_information_ulid', $scope))
                 ->selectRaw('status, COUNT(*) as total')
                 ->groupBy('status')
                 ->pluck('total', 'status'),
-            'total' => LeaveApplication::count(),
+            'total' => LeaveApplication::query()
+                ->when($scope !== null, fn ($q) => $q->whereIn('basic_information_ulid', $scope))
+                ->count(),
             'statuses' => LeaveApplication::STATUSES,
             'leaveTypes' => LeaveApplication::TYPES,
-            'staffOptions' => $this->staffOptions(),
+            'staffOptions' => $this->staffOptions()
+                ->when($scope !== null, fn ($options) => $options->only($scope)),
             // What each officer's grade level entitles them to, so choosing
             // one fills the day count in without a round trip.
-            'entitlements' => BasicInformation::query()->inActiveService()->get()
+            'entitlements' => BasicInformation::query()->inActiveService()
+                ->when($scope !== null, fn ($q) => $q->whereIn('ulid', $scope))->get()
                 ->mapWithKeys(fn ($s) => [$s->ulid => $s->leaveDays()]),
         ]);
     }
@@ -169,6 +214,14 @@ class HumanResourceController extends Controller
             'days.required' => 'Say how many days the leave runs for.',
             'days.min' => 'A leave runs for at least one day.',
         ]);
+
+        $scope = $this->leaveScope();
+
+        if ($scope !== null && ! in_array($data['basic_information_ulid'], $scope, true)) {
+            return back()->withInput()->withErrors([
+                'basic_information_ulid' => 'That officer is not in your department, or posted to it.',
+            ]);
+        }
 
         $staff = BasicInformation::where('ulid', $data['basic_information_ulid'])->first();
 
@@ -197,6 +250,12 @@ class HumanResourceController extends Controller
     public function show_leave_application(string $ulid)
     {
         $application = LeaveApplication::with('staff')->where('ulid', $ulid)->firstOrFail();
+
+        // The Finance desk reads its own department's letters and no others.
+        $scope = $this->leaveScope();
+
+        abort_if($scope !== null && ! in_array($application->basic_information_ulid, $scope, true), 403,
+            "That application is not from your department's staff.");
 
         // Reaching the letter is dealing with the notice about it, however
         // they got here.
@@ -232,8 +291,17 @@ class HumanResourceController extends Controller
         // A self-service account reads its own report off the session and
         // never off the url: there is no picker on their page, so there is
         // no way for one to land on anyone else's by typing it.
-        $selfService = Menu::isSelfService(auth()->user());
-        $selected = $selfService ? auth()->user()->staff?->ulid : $request->query('staff');
+        // The Finance desk is a staff account that also answers for its
+        // department: it has a picker, of its own report and its department's.
+        $user = auth()->user();
+        $financeDesk = ReportingAuthority::atFinanceDesk($user);
+        $selfService = Menu::isSelfService($user) && ! $financeDesk;
+        $selected = $selfService ? $user->staff?->ulid : ($request->query('staff') ?: ($financeDesk ? $user->staff?->ulid : null));
+
+        if ($financeDesk && $selected !== null
+            && ! ReportingAuthority::mayReadReportOf($user, BasicInformation::where('ulid', $selected)->first())) {
+            $selected = null;
+        }
 
         // An appraisal is read against the officers the Registry has put up
         // for promotion this year — there is nothing to report on until that
@@ -282,6 +350,8 @@ class HumanResourceController extends Controller
                     ->whereIn('ulid', $onBriefUlids)
                     ->orderBy('surname')
                     ->get()
+                    ->when($financeDesk, fn ($all) => $all->filter(
+                        fn ($s) => ReportingAuthority::mayReadReportOf($user, $s)))
                     ->mapWithKeys(fn ($s) => [
                         $s->ulid => trim("{$s->surname}, {$s->firstname} {$s->othernames}")
                             . " ({$s->staff_number})",
@@ -307,7 +377,10 @@ class HumanResourceController extends Controller
             // Suggestions is also acted on by HOD GAP, who otherwise only
             // reads an officer's report that is not their own.
             'maySuggest' => ReportingAuthority::mayActOnSuggestions(auth()->user(), $staff),
-            'readOnly' => ReportingAuthority::readsOnly(auth()->user(), $staff),
+            // Reading another officer's report, and whether this section of it
+            // is one this account may act on.
+            'viewingAnother' => ReportingAuthority::readsOnly(auth()->user(), $staff),
+            'readOnly' => ReportingAuthority::readsOnlyOn(auth()->user(), $staff, $section),
             // The Character Traits grade, where one has been given already.
             'characterTraits' => $staff === null ? null
                 : CharacterTraitAssessment::where('basic_information_ulid', $staff->ulid)->first(),
@@ -510,7 +583,7 @@ class HumanResourceController extends Controller
      */
     public function store_appraisal_self_reporting(Request $request)
     {
-        $staff = $this->appraisalStaff($request);
+        $staff = $this->appraisalStaff($request, actingAs: 'comment');
         $this->requireOnAppraisalBrief($staff);
 
         // The comments are the reporting officer's, so an account that may
@@ -582,7 +655,7 @@ class HumanResourceController extends Controller
      */
     public function store_appraisal_character_traits(Request $request)
     {
-        $staff = $this->appraisalStaff($request);
+        $staff = $this->appraisalStaff($request, actingAs: 'comment');
         $this->requireOnAppraisalBrief($staff);
 
         // The grades are the reporting officer's to give: the Electoral
@@ -695,7 +768,7 @@ class HumanResourceController extends Controller
      */
     public function store_appraisal_leadership_traits(Request $request)
     {
-        $staff = $this->appraisalStaff($request);
+        $staff = $this->appraisalStaff($request, actingAs: 'comment');
         $this->requireOnAppraisalBrief($staff);
 
         // The grades are the reporting officer's to give, the same desks
@@ -731,7 +804,7 @@ class HumanResourceController extends Controller
      */
     public function store_appraisal_general_remarks(Request $request)
     {
-        $staff = $this->appraisalStaff($request);
+        $staff = $this->appraisalStaff($request, actingAs: 'comment');
         $this->requireOnAppraisalBrief($staff);
 
         // The remarks are the reporting officer's to give, the same desks
@@ -762,7 +835,7 @@ class HumanResourceController extends Controller
      */
     public function store_appraisal_suggestions(Request $request)
     {
-        $staff = $this->appraisalStaff($request, actsAsSuperior: true);
+        $staff = $this->appraisalStaff($request, actingAs: 'suggestions');
         $this->requireOnAppraisalBrief($staff);
 
         // The suggestion is the superior officer's to make: the same desks
@@ -850,7 +923,7 @@ class HumanResourceController extends Controller
      */
     public function store_appraisal_reporting_officer_declaration(Request $request)
     {
-        $staff = $this->appraisalStaff($request);
+        $staff = $this->appraisalStaff($request, actingAs: 'comment');
         $this->requireOnAppraisalBrief($staff);
 
         // An administrator, the head of the officer's department or the

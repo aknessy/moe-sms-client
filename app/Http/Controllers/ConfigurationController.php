@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Bank;
 use App\Models\BasicInformation;
 use App\Models\Department;
 use App\Models\Permission;
@@ -45,6 +46,73 @@ class ConfigurationController extends Controller
             'topGradeLevel' => BasicInformation::GRADE_LEVELS[1],
             'printing' => Setting::printing(),
         ]);
+    }
+
+    /**
+     * The banks officers' pay may go into, and their sort codes. Staff
+     * Accounts offers exactly these. Kept by the Administrator and the head
+     * of Finance & Account.
+     */
+    public function banks()
+    {
+        return $this->page('config/banks', 'Banks', 'banks', [
+            'banks' => Bank::withCount('accounts')->orderBy('name')->get(),
+        ]);
+    }
+
+    public function storeBank(Request $request)
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120', 'unique:banks,name'],
+            'sort_code' => ['required', 'digits_between:3,9'],
+        ], $this->bankMessages());
+
+        Bank::create($data);
+
+        return redirect()->route('banks')->with('status', "{$data['name']} added.");
+    }
+
+    public function updateBank(Request $request, Bank $bank)
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120', Rule::unique('banks', 'name')->ignore($bank->id)],
+            'sort_code' => ['required', 'digits_between:3,9'],
+        ], $this->bankMessages());
+
+        $bank->update($data);
+
+        return redirect()->route('banks')->with('status', "{$bank->name} updated.");
+    }
+
+    public function removeBank(Bank $bank)
+    {
+        // An account held with it would be left without a bank.
+        if ($bank->accounts()->exists()) {
+            return redirect()->route('banks')->withErrors([
+                'bank' => "{$bank->name} has staff accounts recorded against it, so it cannot be removed.",
+            ]);
+        }
+
+        // Nor while a move to it is waiting to be approved.
+        if (\App\Models\BankAccountChange::pending()->where('to_bank_id', $bank->id)->exists()) {
+            return redirect()->route('banks')->withErrors([
+                'bank' => "A move to {$bank->name} is waiting for approval, so it cannot be removed yet.",
+            ]);
+        }
+
+        $bank->delete();
+
+        return redirect()->route('banks')->with('status', "{$bank->name} removed.");
+    }
+
+    private function bankMessages(): array
+    {
+        return [
+            'name.required' => 'Give the name of the bank.',
+            'name.unique' => 'That bank is already on the list.',
+            'sort_code.required' => 'Give the bank\'s sort code.',
+            'sort_code.digits_between' => 'A sort code is 3 to 9 digits.',
+        ];
     }
 
     /**

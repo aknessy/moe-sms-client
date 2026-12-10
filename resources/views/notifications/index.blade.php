@@ -3,7 +3,7 @@
         <x-registry.page title="Notifications" crumb="Notifications">
 
             <x-registry.card title="What is waiting for you" :count="$notifications->total()"
-                             description="Newest first">
+                             description="Unread first, then the rest, newest first">
 
                 @if ($notifications->isNotEmpty() && $notifications->contains(fn ($n) => ! $n->is_read))
                     <form method="POST" action="{{ route('notifications.read-all') }}" class="pt-3">

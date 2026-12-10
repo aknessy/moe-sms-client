@@ -40,6 +40,12 @@ class Notification extends Model
         return $query->latest('created_at')->latest('id');
     }
 
+    /** Unread first, and newest first within each of unread and read. */
+    public function scopeUnreadFirst($query)
+    {
+        return $query->orderByRaw('read_at IS NULL DESC')->latest('created_at')->latest('id');
+    }
+
     public function scopeFor($query, ?User $user)
     {
         return $query->where('user_id', $user?->id);

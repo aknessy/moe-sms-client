@@ -71,6 +71,9 @@ Route::middleware(['auth.session', 'within.role'])->prefix('dashboard')->group(f
         Route::get('/record-amendment', [SelfServiceController::class, 'recordAmendment'])->name('my-record-amendment');
         Route::post('/record-amendment', [SelfServiceController::class, 'store_record_amendment'])->name('my-record-amendment.store');
 
+        Route::get('/bank-account', [SelfServiceController::class, 'bankAccount'])->name('my-bank-account');
+        Route::post('/bank-account', [SelfServiceController::class, 'store_bank_account_request'])->name('my-bank-account.store');
+
         Route::get('/photo', [SelfServiceController::class, 'photo'])->name('my-photo');
         Route::post('/photo', [SelfServiceController::class, 'store_photo'])->name('my-photo.store');
         Route::get('/photo/view', [SelfServiceController::class, 'show_photo'])->name('my-photo.show');
@@ -188,6 +191,10 @@ Route::middleware(['auth.session', 'within.role'])->prefix('dashboard')->group(f
         Route::get('/allowances', [FinanceAndAccountController::class, 'allowances'])->name('allowances');
         Route::get('/deductions', [FinanceAndAccountController::class, 'deductions'])->name('staff-deductions');
         Route::get('/loans-advances', [FinanceAndAccountController::class, 'loansAdvances'])->name('loans-advances');
+        Route::get('/staff-accounts', [FinanceAndAccountController::class, 'staffAccounts'])->name('staff-accounts');
+        Route::post('/staff-accounts', [FinanceAndAccountController::class, 'storeStaffAccount'])->name('staff-accounts.store');
+        Route::post('/staff-accounts/{account}/transfer', [FinanceAndAccountController::class, 'transferStaffAccount'])->name('staff-accounts.transfer');
+        Route::post('/staff-accounts/changes/{change}/review', [FinanceAndAccountController::class, 'reviewStaffAccountChange'])->name('staff-accounts.review');
         Route::get('/payroll', [FinanceAndAccountController::class, 'payroll'])->name('payroll');
         Route::get('/payslip', [FinanceAndAccountController::class, 'payslip'])->name('payslip');
         Route::get('/arrears-variations', [FinanceAndAccountController::class, 'arrearsVariations'])->name('arrears-variations');
@@ -225,6 +232,10 @@ Route::middleware(['auth.session', 'within.role'])->prefix('dashboard')->group(f
         Route::post('/organisation', [ConfigurationController::class, 'storeSettings'])->name('config.organisation');
         Route::post('/rules', [ConfigurationController::class, 'storeRules'])->name('config.rules');
 Route::post('/printing', [ConfigurationController::class, 'storePrinting'])->name('config.printing');
+        Route::get('/banks', [ConfigurationController::class, 'banks'])->name('banks');
+        Route::post('/banks', [ConfigurationController::class, 'storeBank'])->name('banks.store');
+        Route::post('/banks/{bank}', [ConfigurationController::class, 'updateBank'])->name('banks.update');
+        Route::post('/banks/{bank}/remove', [ConfigurationController::class, 'removeBank'])->name('banks.remove');
         Route::get('/departments', [ConfigurationController::class, 'departments'])->name('departments');
         Route::post('/departments', [ConfigurationController::class, 'storeDepartment'])->name('config.departments');
         Route::post('/department-heads', [ConfigurationController::class, 'storeDepartmentHeads'])->name('config.department-heads');

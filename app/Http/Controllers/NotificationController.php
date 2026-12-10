@@ -27,8 +27,9 @@ class NotificationController extends Controller
             'active_page' => 'notifications',
             'uri_segments' => explode('/', $this->uri),
             'app_version' => config('app.app_version'),
+            // Every notice, with what is still unread kept at the top.
             'notifications' => Notification::for(auth()->user())
-                ->newestFirst()
+                ->unreadFirst()
                 ->paginate(20),
         ]);
     }
@@ -49,6 +50,7 @@ class NotificationController extends Controller
     {
         Notification::for(auth()->user())->unread()->update(['read_at' => now()]);
 
-        return redirect()->route('notifications')->with('status', 'All notices marked as read.');
+        // Back to wherever the dropdown was opened from.
+        return redirect()->back(fallback: route('notifications'))->with('status', 'All notices marked as read.');
     }
 }

@@ -2,9 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Bank;
+use App\Models\BankAccountChange;
 use App\Models\BasicInformation;
 use App\Models\LeaveApplication;
+use App\Models\Notification;
 use App\Models\RecordAmendment;
+use App\Models\StaffBankAccount;
 use App\Models\Setting;
 use App\Models\Training;
 use App\Models\TrainingInterest;
@@ -288,6 +292,71 @@ class SelfServiceController extends Controller
 
         return redirect()->route('my-record-amendment')
             ->with('status', 'Your request has been submitted for the Registry\'s review.');
+    }
+
+    /* ------------------------------------------------- bank account */
+
+    /**
+     * The bank the officer's pay goes through, and a way to ask for another.
+     * The request goes to the head of Finance & Account, and the
+     * Administrator sees it too; the account is only changed once one of
+     * them approves it.
+     */
+    public function bankAccount()
+    {
+        $staff = $this->staff();
+
+        return $this->page('self-service/bank-account', 'My Bank Account', 'my-bank-account', [
+            'account' => StaffBankAccount::with('bank')->where('basic_information_ulid', $staff->ulid)->first(),
+            'banks' => Bank::orderBy('name')->get(),
+            'requests' => BankAccountChange::with(['fromBank', 'toBank'])
+                ->where('basic_information_ulid', $staff->ulid)->latest()->get(),
+        ]);
+    }
+
+    public function store_bank_account_request(Request $request)
+    {
+        $staff = $this->staff();
+        $account = StaffBankAccount::where('basic_information_ulid', $staff->ulid)->first();
+
+        $data = $request->validate([
+            'bank_id' => ['required', Rule::exists('banks', 'id'), Rule::notIn(array_filter([$account?->bank_id]))],
+            'account_number' => ['required', 'digits:10'],
+        ], [
+            'bank_id.required' => 'Choose the bank you want to be paid through.',
+            'bank_id.exists' => 'Choose one of the banks in the list.',
+            'bank_id.not_in' => 'You are already paid through that bank.',
+            'account_number.required' => 'Give your account number at that bank.',
+            'account_number.digits' => 'An account number is 10 digits.',
+        ]);
+
+        if (BankAccountChange::pending()->where('basic_information_ulid', $staff->ulid)->exists()) {
+            return back()->withErrors(['bank_id' => 'You already have a request waiting for a decision.']);
+        }
+
+        $change = BankAccountChange::create([
+            'basic_information_ulid' => $staff->ulid,
+            'from_bank_id' => $account?->bank_id,
+            'old_account_number' => $account?->account_number,
+            'to_bank_id' => $data['bank_id'],
+            'new_account_number' => $data['account_number'],
+            'requested_by' => auth()->id(),
+        ]);
+
+        $change->load(['fromBank', 'toBank']);
+        $name = trim("{$staff->surname} {$staff->firstname}");
+
+        // The head of Finance & Account, and the Administrators, who see it too.
+        Notification::send(
+            BankAccountChange::approversExcept(auth()->id()),
+            "Bank change request from {$name}",
+            ($change->fromBank ? "From {$change->fromBank->name} to " : 'To be paid through ')
+                . "{$change->toBank->name}. Awaiting a decision.",
+            route('staff-accounts'),
+        );
+
+        return redirect()->route('my-bank-account')
+            ->with('status', 'Your request has been sent to the head of Finance & Account for a decision.');
     }
 
     public function store_photo(Request $request)

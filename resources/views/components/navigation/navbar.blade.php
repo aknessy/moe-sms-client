@@ -20,19 +20,105 @@
 		     so it clears itself as they are dealt with. --}}
 		@php $waiting = auth()->check() ? \App\Models\Notification::for(auth()->user())->unread()->count() : 0; @endphp
 
-		<a href="{{ route('notifications') }}" title="Notifications"
-		   class="relative inline-flex items-center rounded-md p-2 text-base-content/70 transition hover:bg-base-200 hover:text-base-content">
-			<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none"
-			     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-				<path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"></path>
-				<path d="M9 17v1a3 3 0 0 0 6 0v-1"></path>
-			</svg>
-			@if ($waiting > 0)
-				<span class="absolute -right-0.5 -top-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-error px-1 text-[10px] font-semibold leading-4 text-white">
-					{{ $waiting > 9 ? '9+' : $waiting }}
-				</span>
-			@endif
-		</a>
+		@php
+			$recentNotices = auth()->check()
+				? \App\Models\Notification::for(auth()->user())->unread()->newestFirst()->limit(30)->get()
+				: collect();
+		@endphp
+
+		{{-- Hovering the bell gives a quick look at the notices; clicking it
+		     goes to the full list, so that page still has a way in. --}}
+		<div class="relative" data-notifications>
+			<a href="{{ route('notifications') }}" title="Notifications" data-notifications-toggle aria-haspopup="true" aria-expanded="false"
+			   class="relative inline-flex items-center rounded-md p-2 text-base-content/70 transition hover:bg-base-200 hover:text-base-content">
+				<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none"
+				     stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+					<path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"></path>
+					<path d="M9 17v1a3 3 0 0 0 6 0v-1"></path>
+				</svg>
+				@if ($waiting > 0)
+					<span class="absolute -right-0.5 -top-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-error px-1 text-[10px] font-semibold leading-4 text-white">
+						{{ $waiting > 9 ? '9+' : $waiting }}
+					</span>
+				@endif
+			</a>
+
+			<div data-notifications-panel
+			     class="hidden absolute right-0 z-30 mt-1 w-96 max-w-[90vw] overflow-hidden rounded-lg border border-base-300 bg-white shadow-xl">
+				<div class="flex items-center justify-between border-b border-base-200 px-4 py-2">
+					<a href="{{ route('notifications') }}" class="text-sm font-semibold text-base-content hover:text-[#2E7D32]">Notifications</a>
+					@if ($waiting > 0)
+						<form method="POST" action="{{ route('notifications.read-all') }}" class="m-0">
+							@csrf
+							<button type="submit" class="text-xs text-[#2E7D32] hover:underline">Mark all as read</button>
+						</form>
+					@endif
+				</div>
+
+				@if ($recentNotices->isEmpty())
+					{{-- The preview is only what is new; the page has the rest. An icon
+					     says it is empty, with the words just under it. --}}
+					<div class="flex flex-col items-center justify-center gap-2 bg-primary/5 px-4 py-8" role="status">
+						<span class="flex h-14 w-14 items-center justify-center rounded-full bg-primary/15 text-primary">
+							<svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7" viewBox="0 0 24 24" fill="none"
+							     stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"></path>
+								<path d="M9 17v1a3 3 0 0 0 6 0v-1"></path>
+								<path d="M3 3l18 18"></path>
+							</svg>
+						</span>
+						<span class="text-sm font-medium text-base-content/60">No new notification</span>
+					</div>
+				@else
+					<div class="max-h-96 overflow-y-auto">
+						@foreach ($recentNotices as $notice)
+							{{-- Unread carries a mark and sits on white; read recedes. --}}
+							<a href="{{ route('notifications.open', $notice->ulid) }}"
+							   class="flex items-start gap-3 border-b border-base-200 px-4 py-3 last:border-b-0 hover:bg-base-200/60
+							          {{ $notice->is_read ? 'bg-base-200/30' : 'bg-white' }}">
+								<span class="mt-1.5 h-2 w-2 shrink-0 rounded-full {{ $notice->is_read ? 'bg-transparent' : 'bg-[#2E7D32]' }}"></span>
+								<span class="min-w-0 flex-1">
+									<span class="block text-sm {{ $notice->is_read ? 'text-base-content/70' : 'font-semibold text-base-content' }}">{{ $notice->title }}</span>
+									@if (filled($notice->body))
+										<span class="mt-0.5 block text-xs text-base-content/60">{{ \Illuminate\Support\Str::limit($notice->body, 120) }}</span>
+									@endif
+									<span class="mt-0.5 block text-[11px] text-base-content/40">{{ $notice->created_at?->diffForHumans() }}</span>
+								</span>
+							</a>
+						@endforeach
+					</div>
+				@endif
+			</div>
+		</div>
+
+		<script>
+			(function () {
+				const root = document.querySelector('[data-notifications]');
+				if (! root) return;
+
+				const toggle = root.querySelector('[data-notifications-toggle]');
+				const panel = root.querySelector('[data-notifications-panel]');
+				let closing = null;
+
+				const show = () => { clearTimeout(closing); panel.classList.remove('hidden'); toggle.setAttribute('aria-expanded', 'true'); };
+				const hide = () => { closing = setTimeout(function () {
+					panel.classList.add('hidden');
+					toggle.setAttribute('aria-expanded', 'false');
+				}, 200); };
+
+				// A preview only: it opens on hover (or keyboard focus) and closes
+				// when the pointer leaves. Clicking the bell follows its link to
+				// the full list. The short delay lets the pointer cross the gap
+				// to the panel.
+				root.addEventListener('mouseenter', show);
+				root.addEventListener('mouseleave', hide);
+				root.addEventListener('focusin', show);
+				root.addEventListener('focusout', hide);
+				document.addEventListener('keydown', function (event) {
+					if (event.key === 'Escape') { clearTimeout(closing); panel.classList.add('hidden'); }
+				});
+			})();
+		</script>
 
 		<div class="relative inline-block text-left">
 			<div>

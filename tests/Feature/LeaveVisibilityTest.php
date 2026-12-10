@@ -202,6 +202,7 @@ class LeaveVisibilityTest extends TestCase
 
         // The bell is always there; the badge only when something is unread.
         $this->assertStringContainsString(route('notifications'), $html);
+        $this->assertStringContainsString('data-notifications-toggle', $html);
         $this->assertDoesNotMatchRegularExpression('/bg-error[^>]*>\s*\d/', $html);
     }
 

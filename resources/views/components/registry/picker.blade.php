@@ -64,9 +64,27 @@
                     </button>
                 </li>
             @endforeach
-            <li data-picker-empty hidden class="px-3 py-3 text-center text-xs text-base-content/50">
-                No staff match that search.
-            </li>
+            @if (count($options) === 0)
+                {{-- Nobody to choose from at all, which is not the same as
+                     nobody matching what was typed. --}}
+                <li data-picker-none class="flex flex-col items-center gap-2 bg-primary/5 px-3 py-6 text-center">
+                    <span class="flex h-12 w-12 items-center justify-center rounded-full bg-primary/15 text-primary">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"></path>
+                            <path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2"></path>
+                            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                            <path d="M21 21v-2a4 4 0 0 0 -3 -3.85"></path>
+                            <path d="M3 3l18 18"></path>
+                        </svg>
+                    </span>
+                    <span class="text-xs font-medium text-base-content/60">No staff available</span>
+                </li>
+            @else
+                <li data-picker-empty hidden class="px-3 py-3 text-center text-xs text-base-content/50">
+                    No staff match that search.
+                </li>
+            @endif
         </ul>
     </div>
 

@@ -36,10 +36,12 @@ class LeaveRosterController extends Controller
     {
         $user = auth()->user();
 
-        abort_unless($this->readsAll() || ReportingAuthority::headsOwnDepartment($user), 403,
-            'The Leave Roster is put together by each department head, and by HOD GAP and their Registry Officers for theirs.');
+        $delegate = ReportingAuthority::isFinanceDelegate($user);
 
-        $department = $this->readsAll() ? GapDesk::department($user) : $user->staff?->department;
+        abort_unless($this->readsAll() || $delegate || ReportingAuthority::headsOwnDepartment($user), 403,
+            'The Leave Roster is put together by each department head and the officer they designate, and by HOD GAP and their Registry Officers for theirs.');
+
+        $department = ($this->readsAll() || $delegate) ? GapDesk::department($user) : $user->staff?->department;
 
         abort_if(blank($department), 403, 'There is no department on your record to build a roster for.');
 

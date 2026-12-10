@@ -19,7 +19,7 @@
 {{-- Which part of the report is open, and how far through it that is. --}}
 <div class="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
     <p class="m-0 text-sm text-base-content/60">
-        @if ($open && Menu::isSelfService(auth()->user()))
+        @if ($open && Menu::isSelfService(auth()->user()) && $staff->ulid === auth()->user()->basic_information_ulid)
             {{-- A staff account only ever reads its own report. --}}
             Appraisal for
             <span class="font-semibold text-[#1B5E20]">you</span>

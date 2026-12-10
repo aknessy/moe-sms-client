@@ -176,7 +176,7 @@ class SelfServiceMenuTest extends TestCase
         // Update Photo is not among them: it sits in the navbar's Options
         // menu, which every role carries.
         $this->assertSame(
-            ['Request Update', 'Change Password'],
+            ['Request Update', 'Bank Account', 'Change Password'],
             array_column($profile['children'], 'label'),
         );
     }
