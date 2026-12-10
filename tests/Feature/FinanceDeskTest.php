@@ -181,6 +181,20 @@ class FinanceDeskTest extends TestCase
         $this->assertFalse($picker->has($theirs->ulid));
     }
 
+    public function test_they_appear_in_their_own_staff_dropdown_when_on_the_promotion_brief(): void
+    {
+        $head = $this->financeHead();
+
+        // Not on this year's brief: no report is open on them, as for anyone.
+        $this->assertFalse($this->actingAs($head)->get(route('hr-appraisal'))
+            ->viewData('staffOptions')->has($head->basic_information_ulid));
+
+        $this->onBrief($head->staff);
+
+        $this->assertTrue($this->actingAs($head)->get(route('hr-appraisal'))
+            ->viewData('staffOptions')->has($head->basic_information_ulid));
+    }
+
     public function test_with_no_one_named_it_opens_on_their_own_report(): void
     {
         $head = $this->financeHead();
