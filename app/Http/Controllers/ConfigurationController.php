@@ -60,6 +60,99 @@ class ConfigurationController extends Controller
         ]);
     }
 
+    /**
+     * The salary structures: pay scales giving the annual basic salary at each
+     * grade level and step. The Salary Structure page works from whichever is
+     * current. Kept by the Administrator and the head of Finance & Account.
+     */
+    public function salaryStructures()
+    {
+        return $this->page('config/salary-structures', 'Salary Structure Setup', 'salary-structures', [
+            'structures' => \App\Models\SalaryStructure::withCount('scales')->orderByDesc('effective_from')->get(),
+            'gradeLevels' => range(BasicInformation::GRADE_LEVELS[0], BasicInformation::GRADE_LEVELS[1]),
+            'steps' => range(1, \App\Models\SalaryStructure::STEPS),
+        ]);
+    }
+
+    public function storeSalaryStructure(Request $request)
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120', 'unique:salary_structures,name'],
+            'effective_from' => ['required', 'date'],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'amounts' => ['required', 'array'],
+            'amounts.*' => ['nullable', 'array'],
+            'amounts.*.*' => ['nullable', 'numeric', 'min:0', 'max:999999999999'],
+        ], [
+            'name.required' => 'Give the salary structure a name.',
+            'name.unique' => 'There is already a salary structure with that name.',
+            'effective_from.required' => 'Say when it takes effect.',
+            'amounts.required' => 'Enter the annual basic salary for at least one grade level and step.',
+            'amounts.*.*.numeric' => 'Each amount must be a number.',
+            'amounts.*.*.min' => 'An amount cannot be negative.',
+        ]);
+
+        // Only the cells that were filled in, and only real grade levels and steps.
+        $cells = [];
+
+        foreach ($data['amounts'] as $grade => $steps) {
+            foreach ((array) $steps as $step => $amount) {
+                if ($amount === null || $amount === '') {
+                    continue;
+                }
+
+                if ((int) $grade < BasicInformation::GRADE_LEVELS[0] || (int) $grade > BasicInformation::GRADE_LEVELS[1]
+                    || (int) $step < 1 || (int) $step > \App\Models\SalaryStructure::STEPS) {
+                    continue;
+                }
+
+                $cells[] = ['grade_level' => (int) $grade, 'step' => (int) $step, 'annual_basic' => $amount];
+            }
+        }
+
+        if ($cells === []) {
+            return back()->withInput()->withErrors([
+                'amounts' => 'Enter the annual basic salary for at least one grade level and step.',
+            ]);
+        }
+
+        $structure = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $cells) {
+            $structure = \App\Models\SalaryStructure::create([
+                'name' => $data['name'],
+                'effective_from' => $data['effective_from'],
+                'description' => $data['description'] ?? null,
+                'created_by' => auth()->id(),
+            ]);
+
+            $structure->scales()->createMany($cells);
+
+            return $structure;
+        });
+
+        // The first one is the one in force until someone switches.
+        if (\App\Models\SalaryStructure::where('is_current', true)->doesntExist()) {
+            $structure->makeCurrent();
+        }
+
+        return redirect()->route('salary-structures')
+            ->with('status', "{$structure->name} added with " . count($cells) . ' scale(s).');
+    }
+
+    public function removeSalaryStructure(\App\Models\SalaryStructure $structure)
+    {
+        // Pay is worked out against the current one, so it stays.
+        if ($structure->is_current) {
+            return redirect()->route('salary-structures')->withErrors([
+                'structure' => "{$structure->name} is the current salary structure. Switch to another before removing it.",
+            ]);
+        }
+
+        $structure->scales()->delete();
+        $structure->delete();
+
+        return redirect()->route('salary-structures')->with('status', "{$structure->name} removed.");
+    }
+
     public function storeBank(Request $request)
     {
         $data = $request->validate([
@@ -402,6 +495,61 @@ class ConfigurationController extends Controller
         ]);
 
         return redirect()->route('users-roles')->with('status', 'Dashboard account created.');
+    }
+
+    /**
+     * Give an existing account another role. What it may be given of that
+     * role's permissions is cut back to what the new role allows.
+     */
+    public function updateUserRole(Request $request, User $user)
+    {
+        $data = $request->validate([
+            'role' => ['required', 'exists:roles,role'],
+        ], ['role.required' => 'Choose the role to give them.']);
+
+        if ($user->id === auth()->id()) {
+            return back()->withErrors(['account' => 'You cannot change your own role.']);
+        }
+
+        if (\App\Models\GapDelegate::where('basic_information_ulid', $user->basic_information_ulid)->exists()) {
+            return back()->withErrors([
+                'account' => "{$user->username} is a delegate of a department head. Withdraw the delegation first, then change their role.",
+            ]);
+        }
+
+        // Someone has to be able to run this page.
+        if ($user->actual_role === User::ADMIN_ROLE && $data['role'] !== User::ADMIN_ROLE
+            && User::where('is_active', 1)->whereHas('roleRecord', fn ($q) => $q->where('role', User::ADMIN_ROLE))->count() <= 1) {
+
+            return back()->withErrors(['account' => 'That is the only active Administrator, so they cannot be moved off the role.']);
+        }
+
+        $user->role = $data['role'];
+        $user->save();
+
+        // Keep only the permissions the new role allows.
+        $allowed = Role::where('role', $data['role'])->first()?->permissionNames() ?? [];
+        $held = json_decode($user->permissions, true) ?: [];
+        $user->update(['permissions' => json_encode(array_values(array_intersect($held, $allowed)))]);
+
+        return redirect()->route('users-roles')->with('status', "{$user->username} is now {$data['role']}.");
+    }
+
+    /**
+     * Issue a new random password for an account, shown once. Nothing is kept
+     * but its hash, so it cannot be looked up again — only reissued.
+     */
+    public function resetUserPassword(User $user)
+    {
+        $password = \Illuminate\Support\Str::password(12, symbols: false);
+
+        $user->update(['password' => $password]);
+
+        return redirect()->route('users-roles')->with('issued_password', [
+            'username' => $user->username,
+            'name' => $user->full_name,
+            'password' => $password,
+        ]);
     }
 
     /**

@@ -42,7 +42,8 @@ class FinanceHeadAccessTest extends TestCase
 
     public function test_they_have_every_staff_menu_group_and_finance_account(): void
     {
-        $staff = array_column(Menu::selfService(), 'label');
+        // Everything the staff menu has, bar Accounts: Finance/Account replaces it.
+        $staff = array_diff(array_column(Menu::selfService(), 'label'), ['Accounts']);
         $head = $this->labels($this->financeHead());
 
         foreach ($staff as $label) {
@@ -65,16 +66,21 @@ class FinanceHeadAccessTest extends TestCase
         $this->assertContains('Banks', array_column($finance['children'], 'label'));
     }
 
-    public function test_payslip_is_not_repeated_under_accounts(): void
+    public function test_there_is_no_accounts_menu_and_their_own_deductions_are_under_finance_account(): void
     {
         $head = $this->financeHead();
 
-        $accounts = array_column($this->group($head, 'Accounts')['children'], 'label');
-        $this->assertNotContains('Payslip', $accounts);
-        $this->assertContains('Deductions', $accounts);
+        $this->assertNull($this->group($head, 'Accounts'));
 
-        // Pay Slip is theirs under Finance/Account.
-        $this->assertContains('Pay Slip', array_column($this->group($head, 'Finance/Account')['children'], 'label'));
+        // Pay Slip and their own deductions both live under Finance/Account.
+        $finance = array_column($this->group($head, 'Finance/Account')['children'], 'label');
+        $this->assertContains('Pay Slip', $finance);
+        $this->assertContains('My Deductions', $finance);
+        $this->assertSame(1, count(array_keys($finance, 'My Deductions')));
+
+        // Both staff pages still open.
+        $this->actingAs($head)->get(route('my-deductions'))->assertOk();
+        $this->actingAs($head)->get(route('my-payslip'))->assertOk();
     }
 
     public function test_an_ordinary_staff_account_still_has_payslip_under_accounts(): void

@@ -130,6 +130,10 @@ class Menu
             $denied = array_merge($denied, self::STAFF_ACCOUNTS_ROUTES);
         }
 
+        if (! self::mayKeepStaffAccounts($user)) {
+            $denied = array_merge($denied, self::SALARY_AUTHORITY_ROUTES);
+        }
+
         if (ReportingAuthority::atGapDesk($user)) {
             $denied = array_merge($denied, self::HOD_GAP_DENIED);
         }
@@ -146,6 +150,7 @@ class Menu
     public const ADMINISTRATOR_ONLY = [
         'config', 'config.organisation', 'config.rules', 'config.printing',
         'users-roles', 'users-roles.store', 'users-roles.toggle', 'users-roles.permissions',
+        'users-roles.role', 'users-roles.reset-password',
         'notification-templates',
         'backup-data',
     ];
@@ -165,6 +170,16 @@ class Menu
         'banks', 'banks.store', 'banks.update', 'banks.remove',
     ];
 
+    /**
+     * Adding salary structures and switching which one is current: the same
+     * two as keep the bank accounts, and nobody else — not even the officer
+     * the head of Finance & Account delegates.
+     */
+    public const SALARY_AUTHORITY_ROUTES = [
+        'salary-structures', 'salary-structures.store', 'salary-structures.remove',
+        'salary-structure.switch',
+    ];
+
     public const STAFF_ACCOUNTS_ROLES = [User::ADMIN_ROLE, 'HOD Finance & Account'];
 
     public static function mayKeepStaffAccounts(?User $user): bool
@@ -178,6 +193,7 @@ class Menu
         $hidden = array_merge(
             self::isAdministrator($user) ? [] : self::ADMINISTRATOR_ONLY,
             self::mayAccessStaffAccounts($user) ? [] : self::STAFF_ACCOUNTS_ROUTES,
+            self::mayKeepStaffAccounts($user) ? [] : self::SALARY_AUTHORITY_ROUTES,
         );
 
         foreach ($menu as &$group) {
@@ -235,6 +251,18 @@ class Menu
         $finance['children'][] = ['label' => 'Banks', 'route' => 'banks',
                                   'also' => ['banks.store', 'banks.update', 'banks.remove']];
 
+        // Adding pay scales is the head's, not the delegate's.
+        if (! $isHead) {
+            $finance['children'] = array_values(array_filter(
+                $finance['children'],
+                fn ($child) => ! in_array($child['route'] ?? null, self::SALARY_AUTHORITY_ROUTES, true),
+            ));
+        }
+
+        // Their own deductions, which the Accounts group held for everyone else.
+        // That group is not theirs: Pay Slip is already here, and this joins it.
+        $finance['children'][] = ['label' => 'My Deductions', 'route' => 'my-deductions'];
+
         // Their own leave, and their department's applications, under the one
         // Leave Management heading — the staff menu already has an entry by
         // that name, so it becomes this group. The roster is the department's
@@ -260,15 +288,7 @@ class Menu
                 continue;
             }
 
-            if ($group['label'] === 'Accounts') {
-                $group['children'] = array_values(array_filter(
-                    $group['children'],
-                    fn ($child) => ($child['route'] ?? null) !== 'my-payslip',
-                ));
-            }
-
-            $menu[] = $group;
-
+            // Finance/Account takes the place of Accounts.
             if ($group['label'] === 'Accounts') {
                 $menu[] = $finance;
 
@@ -281,7 +301,11 @@ class Menu
                         'also' => ['gap-delegates.store', 'gap-delegates.revoke'],
                     ];
                 }
+
+                continue;
             }
+
+            $menu[] = $group;
         }
 
         return $menu;
@@ -564,7 +588,12 @@ class Menu
                 'label' => 'Finance/Account',
                 'icon' => 'wallet',
                 'children' => [
-                    ['label' => 'Salary Structure', 'route' => 'salary-structure'],
+                    ['label' => 'Salary Structure', 'route' => 'salary-structure',
+                     'also' => ['salary-structure.switch']],
+                    // The pay scales it works from. Hidden from everyone but the
+                    // two who keep them (see withoutRestricted).
+                    ['label' => 'Salary Structure Setup', 'route' => 'salary-structures',
+                     'also' => ['salary-structures.store', 'salary-structures.remove']],
                     ['label' => 'Allowances', 'route' => 'allowances'],
                     ['label' => 'Staff Deductions', 'route' => 'staff-deductions'],
                     ['label' => 'Staff Accounts', 'route' => 'staff-accounts',
@@ -613,7 +642,8 @@ class Menu
                      'also' => ['config.departments', 'config.department-heads',
                                 'config.units', 'config.units.remove']],
                     ['label' => 'Users, Roles & Permissions', 'route' => 'users-roles',
-                     'also' => ['users-roles.store', 'users-roles.toggle', 'users-roles.permissions']],
+                     'also' => ['users-roles.store', 'users-roles.toggle', 'users-roles.permissions',
+                                'users-roles.role', 'users-roles.reset-password']],
                     ['label' => 'Audit Trail', 'route' => 'audit-trail'],
                     ['label' => 'Reference Data', 'route' => 'reference-data'],
                     ['label' => 'Notification Templates', 'route' => 'notification-templates'],

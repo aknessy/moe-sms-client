@@ -6,8 +6,10 @@ use App\Models\Bank;
 use App\Models\BankAccountChange;
 use App\Models\BasicInformation;
 use App\Models\Notification;
+use App\Models\SalaryStructure;
 use App\Models\StaffBankAccount;
 use App\Models\User;
+use App\Support\Menu;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -33,9 +35,47 @@ class FinanceAndAccountController extends Controller
         ]);
     }
 
+    /** The salary structure in force, and a way to switch to another. */
     public function salaryStructure()
     {
-        return $this->page('finance-account/salary-structure', 'Salary Structure', 'salary-structure');
+        $current = SalaryStructure::current();
+
+        return view('finance-account/salary-structure', [
+            'page_title' => self::$page_title . ' - Salary Structure',
+            'active_page' => 'salary-structure',
+            'uri_segments' => explode('/', $this->uri),
+            'app_version' => config('app.app_version'),
+            'current' => $current,
+            'summary' => $current?->summary(),
+            // The ones it could be switched to.
+            'others' => SalaryStructure::where('is_current', false)->orderByDesc('effective_from')->get(),
+            // Switching is the Administrator's and the head of Finance &
+            // Account's; everyone else with the page reads it.
+            'mayManage' => Menu::mayKeepStaffAccounts(auth()->user()),
+        ]);
+    }
+
+    public function switchSalaryStructure(Request $request)
+    {
+        abort_unless(Menu::mayKeepStaffAccounts(auth()->user()), 403,
+            'Only the Administrator and the head of Finance & Account switch the salary structure.');
+
+        $data = $request->validate([
+            'salary_structure_id' => ['required', Rule::exists('salary_structures', 'id')],
+        ], [
+            'salary_structure_id.required' => 'Choose the salary structure to switch to.',
+            'salary_structure_id.exists' => 'Choose one of the salary structures in the list.',
+        ]);
+
+        $structure = SalaryStructure::findOrFail($data['salary_structure_id']);
+
+        if ($structure->is_current) {
+            return back()->withErrors(['salary_structure_id' => "{$structure->name} is already the current salary structure."]);
+        }
+
+        $structure->makeCurrent();
+
+        return redirect()->route('salary-structure')->with('status', "Switched to {$structure->name}.");
     }
 
     public function allowances()

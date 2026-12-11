@@ -188,6 +188,7 @@ Route::middleware(['auth.session', 'within.role'])->prefix('dashboard')->group(f
 
     Route::prefix('finance-account')->group(function(){
         Route::get('/salary-structure', [FinanceAndAccountController::class, 'salaryStructure'])->name('salary-structure');
+        Route::post('/salary-structure/switch', [FinanceAndAccountController::class, 'switchSalaryStructure'])->name('salary-structure.switch');
         Route::get('/allowances', [FinanceAndAccountController::class, 'allowances'])->name('allowances');
         Route::get('/deductions', [FinanceAndAccountController::class, 'deductions'])->name('staff-deductions');
         Route::get('/loans-advances', [FinanceAndAccountController::class, 'loansAdvances'])->name('loans-advances');
@@ -232,6 +233,9 @@ Route::middleware(['auth.session', 'within.role'])->prefix('dashboard')->group(f
         Route::post('/organisation', [ConfigurationController::class, 'storeSettings'])->name('config.organisation');
         Route::post('/rules', [ConfigurationController::class, 'storeRules'])->name('config.rules');
 Route::post('/printing', [ConfigurationController::class, 'storePrinting'])->name('config.printing');
+        Route::get('/salary-structures', [ConfigurationController::class, 'salaryStructures'])->name('salary-structures');
+        Route::post('/salary-structures', [ConfigurationController::class, 'storeSalaryStructure'])->name('salary-structures.store');
+        Route::post('/salary-structures/{structure}/remove', [ConfigurationController::class, 'removeSalaryStructure'])->name('salary-structures.remove');
         Route::get('/banks', [ConfigurationController::class, 'banks'])->name('banks');
         Route::post('/banks', [ConfigurationController::class, 'storeBank'])->name('banks.store');
         Route::post('/banks/{bank}', [ConfigurationController::class, 'updateBank'])->name('banks.update');
@@ -246,6 +250,8 @@ Route::post('/printing', [ConfigurationController::class, 'storePrinting'])->nam
         Route::get('/users-roles', [ConfigurationController::class, 'usersRoles'])->name('users-roles');
         Route::post('/users-roles', [ConfigurationController::class, 'storeUser'])->name('users-roles.store');
         Route::post('/users-roles/{user}/toggle', [ConfigurationController::class, 'toggleUser'])->name('users-roles.toggle');
+        Route::post('/users-roles/{user}/role', [ConfigurationController::class, 'updateUserRole'])->name('users-roles.role');
+        Route::post('/users-roles/{user}/reset-password', [ConfigurationController::class, 'resetUserPassword'])->name('users-roles.reset-password');
         Route::post('/users-roles/roles/{role}/permissions', [ConfigurationController::class, 'storeRolePermissions'])->name('users-roles.permissions');
         Route::get('/audit-trail', [ConfigurationController::class, 'auditTrail'])->name('audit-trail');
         Route::get('/reference-data', [ConfigurationController::class, 'referenceData'])->name('reference-data');
