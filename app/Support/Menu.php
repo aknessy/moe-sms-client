@@ -177,7 +177,10 @@ class Menu
      */
     public const SALARY_AUTHORITY_ROUTES = [
         'salary-structures', 'salary-structures.store', 'salary-structures.remove',
+        'salary-structures.edit', 'salary-structures.update', 'salary-structures.show',
         'salary-structure.switch',
+        // Changing allowances; reading the list ('allowances') is open to the page's viewers.
+        'allowances.store', 'allowances.edit', 'allowances.update', 'allowances.remove',
     ];
 
     public const STAFF_ACCOUNTS_ROLES = [User::ADMIN_ROLE, 'HOD Finance & Account'];
@@ -351,7 +354,8 @@ class Menu
                     ['label' => 'Pay Slip Request', 'route' => 'payslip'],
                     ['label' => 'Loans & Advances', 'route' => 'loans-advances'],
                     ['label' => 'Deductions', 'route' => 'staff-deductions'],
-                    ['label' => 'Allowances', 'route' => 'allowances'],
+                    ['label' => 'Allowances', 'route' => 'allowances',
+                     'also' => ['allowances.store', 'allowances.edit', 'allowances.update', 'allowances.remove']],
                 ];
             }
         }
@@ -593,8 +597,10 @@ class Menu
                     // The pay scales it works from. Hidden from everyone but the
                     // two who keep them (see withoutRestricted).
                     ['label' => 'Salary Structure Setup', 'route' => 'salary-structures',
-                     'also' => ['salary-structures.store', 'salary-structures.remove']],
-                    ['label' => 'Allowances', 'route' => 'allowances'],
+                     'also' => ['salary-structures.store', 'salary-structures.remove',
+                                'salary-structures.edit', 'salary-structures.update', 'salary-structures.show']],
+                    ['label' => 'Allowances', 'route' => 'allowances',
+                     'also' => ['allowances.store', 'allowances.edit', 'allowances.update', 'allowances.remove']],
                     ['label' => 'Staff Deductions', 'route' => 'staff-deductions'],
                     ['label' => 'Staff Accounts', 'route' => 'staff-accounts',
                      'also' => ['staff-accounts.store', 'staff-accounts.transfer', 'staff-accounts.review']],

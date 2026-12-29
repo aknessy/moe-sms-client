@@ -69,15 +69,22 @@ class ConfigurationController extends Controller
     {
         return $this->page('config/salary-structures', 'Salary Structure Setup', 'salary-structures', [
             'structures' => \App\Models\SalaryStructure::withCount('scales')->orderByDesc('effective_from')->get(),
-            'gradeLevels' => range(BasicInformation::GRADE_LEVELS[0], BasicInformation::GRADE_LEVELS[1]),
+            'gradeLevels' => \App\Models\SalaryStructure::gradeLevels(),
             'steps' => range(1, \App\Models\SalaryStructure::STEPS),
         ]);
     }
 
-    public function storeSalaryStructure(Request $request)
+    /**
+     * What the add and edit forms send, checked: the details, and only the
+     * cells of the grid that were filled in, at real grade levels and steps.
+     *
+     * @return array{0: array, 1: array<int, array{grade_level: int, step: int, annual_basic: mixed}>}
+     */
+    private function salaryStructureInput(Request $request, ?int $ignoring = null): array
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:120', 'unique:salary_structures,name'],
+            'name' => ['required', 'string', 'max:120',
+                       Rule::unique('salary_structures', 'name')->ignore($ignoring)],
             'effective_from' => ['required', 'date'],
             'description' => ['nullable', 'string', 'max:1000'],
             'amounts' => ['required', 'array'],
@@ -92,7 +99,6 @@ class ConfigurationController extends Controller
             'amounts.*.*.min' => 'An amount cannot be negative.',
         ]);
 
-        // Only the cells that were filled in, and only real grade levels and steps.
         $cells = [];
 
         foreach ($data['amounts'] as $grade => $steps) {
@@ -101,7 +107,7 @@ class ConfigurationController extends Controller
                     continue;
                 }
 
-                if ((int) $grade < BasicInformation::GRADE_LEVELS[0] || (int) $grade > BasicInformation::GRADE_LEVELS[1]
+                if (! in_array((int) $grade, \App\Models\SalaryStructure::gradeLevels(), true)
                     || (int) $step < 1 || (int) $step > \App\Models\SalaryStructure::STEPS) {
                     continue;
                 }
@@ -111,10 +117,17 @@ class ConfigurationController extends Controller
         }
 
         if ($cells === []) {
-            return back()->withInput()->withErrors([
+            throw \Illuminate\Validation\ValidationException::withMessages([
                 'amounts' => 'Enter the annual basic salary for at least one grade level and step.',
             ]);
         }
+
+        return [$data, $cells];
+    }
+
+    public function storeSalaryStructure(Request $request)
+    {
+        [$data, $cells] = $this->salaryStructureInput($request);
 
         $structure = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $cells) {
             $structure = \App\Models\SalaryStructure::create([
@@ -136,6 +149,79 @@ class ConfigurationController extends Controller
 
         return redirect()->route('salary-structures')
             ->with('status', "{$structure->name} added with " . count($cells) . ' scale(s).');
+    }
+
+    /**
+     * The scales of one structure, laid out as the sheet that is printed: A4
+     * landscape, with the head of Finance & Account's name and a place to sign
+     * at the foot.
+     */
+    public function showSalaryStructure(\App\Models\SalaryStructure $structure)
+    {
+        $scales = $structure->scales()->get();
+
+        // [grade level][step] => amount, and only the rows and columns that
+        // carry something, so the sheet is no wider than the scale is.
+        $grid = $scales->groupBy('grade_level')
+            ->map(fn ($row) => $row->pluck('annual_basic', 'step')->all())
+            ->sortKeys()->all();
+
+        $head = User::query()
+            ->where('is_active', 1)
+            ->whereHas('roleRecord', fn ($q) => $q->where('role', \App\Support\Menu::FINANCE_HEAD_ROLE))
+            ->with('staff')
+            ->first();
+
+        return $this->page('config/salary-structure-show', "{$structure->name} - Scales", 'salary-structures', [
+            'structure' => $structure,
+            'grid' => $grid,
+            'steps' => $scales->pluck('step')->unique()->sort()->values()->all(),
+            'cells' => $scales->count(),
+            'head' => $head,
+            // Firstname first, the way a name is signed under.
+            'headName' => $head?->staff
+                ? trim(preg_replace('/\s+/', ' ', "{$head->staff->firstname} {$head->staff->othernames} {$head->staff->surname}"))
+                : null,
+        ]);
+    }
+
+    /** The same form as adding one, filled in with what is saved. */
+    public function editSalaryStructure(\App\Models\SalaryStructure $structure)
+    {
+        return $this->page('config/salary-structure-edit', "Edit {$structure->name}", 'salary-structures', [
+            'structure' => $structure,
+            'gradeLevels' => \App\Models\SalaryStructure::gradeLevels(),
+            'steps' => range(1, \App\Models\SalaryStructure::STEPS),
+            // [grade level][step] => amount, to fill the grid.
+            'saved' => $structure->scales()->get()
+                ->groupBy('grade_level')
+                ->map(fn ($row) => $row->pluck('annual_basic', 'step')->all())
+                ->all(),
+        ]);
+    }
+
+    /**
+     * Save changes to a structure. The grid is the whole scale: a cell left
+     * blank is a cell removed, so what the form sends replaces what was saved.
+     * The structure keeps its place — current stays current.
+     */
+    public function updateSalaryStructure(Request $request, \App\Models\SalaryStructure $structure)
+    {
+        [$data, $cells] = $this->salaryStructureInput($request, $structure->id);
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($structure, $data, $cells) {
+            $structure->update([
+                'name' => $data['name'],
+                'effective_from' => $data['effective_from'],
+                'description' => $data['description'] ?? null,
+            ]);
+
+            $structure->scales()->delete();
+            $structure->scales()->createMany($cells);
+        });
+
+        return redirect()->route('salary-structures')
+            ->with('status', "{$structure->name} updated with " . count($cells) . ' scale(s).');
     }
 
     public function removeSalaryStructure(\App\Models\SalaryStructure $structure)

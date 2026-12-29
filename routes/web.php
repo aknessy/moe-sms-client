@@ -190,6 +190,10 @@ Route::middleware(['auth.session', 'within.role'])->prefix('dashboard')->group(f
         Route::get('/salary-structure', [FinanceAndAccountController::class, 'salaryStructure'])->name('salary-structure');
         Route::post('/salary-structure/switch', [FinanceAndAccountController::class, 'switchSalaryStructure'])->name('salary-structure.switch');
         Route::get('/allowances', [FinanceAndAccountController::class, 'allowances'])->name('allowances');
+        Route::post('/allowances', [FinanceAndAccountController::class, 'storeAllowance'])->name('allowances.store');
+        Route::get('/allowances/{allowance}/edit', [FinanceAndAccountController::class, 'editAllowance'])->name('allowances.edit');
+        Route::post('/allowances/{allowance}', [FinanceAndAccountController::class, 'updateAllowance'])->name('allowances.update');
+        Route::post('/allowances/{allowance}/remove', [FinanceAndAccountController::class, 'removeAllowance'])->name('allowances.remove');
         Route::get('/deductions', [FinanceAndAccountController::class, 'deductions'])->name('staff-deductions');
         Route::get('/loans-advances', [FinanceAndAccountController::class, 'loansAdvances'])->name('loans-advances');
         Route::get('/staff-accounts', [FinanceAndAccountController::class, 'staffAccounts'])->name('staff-accounts');
@@ -235,6 +239,9 @@ Route::middleware(['auth.session', 'within.role'])->prefix('dashboard')->group(f
 Route::post('/printing', [ConfigurationController::class, 'storePrinting'])->name('config.printing');
         Route::get('/salary-structures', [ConfigurationController::class, 'salaryStructures'])->name('salary-structures');
         Route::post('/salary-structures', [ConfigurationController::class, 'storeSalaryStructure'])->name('salary-structures.store');
+        Route::get('/salary-structures/{structure}', [ConfigurationController::class, 'showSalaryStructure'])->name('salary-structures.show');
+        Route::get('/salary-structures/{structure}/edit', [ConfigurationController::class, 'editSalaryStructure'])->name('salary-structures.edit');
+        Route::post('/salary-structures/{structure}', [ConfigurationController::class, 'updateSalaryStructure'])->name('salary-structures.update');
         Route::post('/salary-structures/{structure}/remove', [ConfigurationController::class, 'removeSalaryStructure'])->name('salary-structures.remove');
         Route::get('/banks', [ConfigurationController::class, 'banks'])->name('banks');
         Route::post('/banks', [ConfigurationController::class, 'storeBank'])->name('banks.store');

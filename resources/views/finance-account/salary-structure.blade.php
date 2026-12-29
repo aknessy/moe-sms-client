@@ -88,6 +88,24 @@
                     </div>
                 @endif
             </x-registry.card>
+
+            {{-- The scales of the structure in force, for anyone who has this page. --}}
+            @if ($current)
+                <x-registry.card title="Salary Scales"
+                                 description="Annual basic salary (₦) under {{ $current->name }}, by grade level and step">
+                    @if (count($grid) === 0)
+                        <x-registry.empty-state title="This salary structure has no scales yet"
+                                                description="The Administrator or the head of Finance &amp; Account fills them in under Salary Structure Setup." />
+                    @else
+                        {{-- Scrolls inside its own box so the header row can hold at
+                             the top and the grade levels at the left; `isolate` keeps
+                             that stacking below the page's sticky navigation bar. --}}
+                        <div class="isolate max-h-[75vh] overflow-auto rounded-md border border-base-300">
+                            @include('config.partials.salary-scales-table', ['grid' => $grid, 'steps' => $steps, 'sticky' => true])
+                        </div>
+                    @endif
+                </x-registry.card>
+            @endif
         </x-registry.page>
 
         <x-footer appVersion="{{ $app_version }}"/>

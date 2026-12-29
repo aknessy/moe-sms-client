@@ -31,7 +31,7 @@
                       @required($required) class="{{ $control }} resize-none">{{ $current }}</textarea>
         @else
             <input id="{{ $name }}" name="{{ $name }}" type="{{ $type }}" value="{{ $current }}"
-                   placeholder="{{ $placeholder }}" @required($required) class="{{ $control }}" />
+                   placeholder="{{ $placeholder }}" @required($required) {{ $attributes }} class="{{ $control }}" />
         @endif
     </div>
     @error($name)

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Allowance;
 use App\Models\Bank;
 use App\Models\BankAccountChange;
 use App\Models\BasicInformation;
@@ -39,8 +40,15 @@ class FinanceAndAccountController extends Controller
     public function salaryStructure()
     {
         $current = SalaryStructure::current();
+        $scales = $current?->scales()->get() ?? collect();
 
         return view('finance-account/salary-structure', [
+            // The active structure's scales: [grade level][step] => annual basic,
+            // and only the rows and columns that carry something.
+            'grid' => $scales->groupBy('grade_level')
+                ->map(fn ($row) => $row->pluck('annual_basic', 'step')->all())
+                ->sortKeys()->all(),
+            'steps' => $scales->pluck('step')->unique()->sort()->values()->all(),
             'page_title' => self::$page_title . ' - Salary Structure',
             'active_page' => 'salary-structure',
             'uri_segments' => explode('/', $this->uri),
@@ -78,9 +86,98 @@ class FinanceAndAccountController extends Controller
         return redirect()->route('salary-structure')->with('status', "Switched to {$structure->name}.");
     }
 
+    /**
+     * Allowances: a type of extra pay and what it is worth a year at a grade
+     * level. Everyone with the page reads the list; the Administrator and the
+     * head of Finance & Account add to it and change it.
+     */
     public function allowances()
     {
-        return $this->page('finance-account/allowances', 'Allowances', 'allowances');
+        return view('finance-account/allowances', [
+            'page_title' => self::$page_title . ' - Allowances',
+            'active_page' => 'allowances',
+            'uri_segments' => explode('/', $this->uri),
+            'app_version' => config('app.app_version'),
+            'allowances' => Allowance::orderBy('type')->orderBy('grade_level')->get(),
+            'gradeLevels' => SalaryStructure::gradeLevels(),
+            'mayManage' => Menu::mayKeepStaffAccounts(auth()->user()),
+        ]);
+    }
+
+    /** What the add and edit forms send, checked. */
+    private function allowanceInput(Request $request, ?int $ignoring = null): array
+    {
+        $request->merge(['type' => trim((string) $request->input('type'))]);
+
+        return $request->validate([
+            'type' => ['required', 'string', 'max:80'],
+            'grade_level' => ['required', 'integer', Rule::in(SalaryStructure::gradeLevels())],
+            'amount' => ['required', 'numeric', 'min:0', 'max:999999999999'],
+        ], [
+            'type.required' => 'Say what kind of allowance this is.',
+            'grade_level.required' => 'Choose the grade level it is for.',
+            'grade_level.in' => 'Choose one of the grade levels in the list.',
+            'amount.required' => 'Enter the amount.',
+            'amount.numeric' => 'The amount must be a number.',
+            'amount.min' => 'The amount cannot be negative.',
+        ]);
+    }
+
+    /** Refuse a second amount for the same type at the same grade level. */
+    private function guardAllowanceDuplicate(array $data, ?int $ignoring = null): void
+    {
+        $exists = Allowance::where('type', $data['type'])
+            ->where('grade_level', $data['grade_level'])
+            ->when($ignoring, fn ($q) => $q->where('id', '!=', $ignoring))
+            ->exists();
+
+        if ($exists) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'type' => "There is already a {$data['type']} allowance for grade level {$data['grade_level']}; edit that one instead.",
+            ]);
+        }
+    }
+
+    public function storeAllowance(Request $request)
+    {
+        $data = $this->allowanceInput($request);
+        $this->guardAllowanceDuplicate($data);
+
+        Allowance::create($data + ['created_by' => auth()->id()]);
+
+        return redirect()->route('allowances')
+            ->with('status', "{$data['type']} allowance added for grade level {$data['grade_level']}.");
+    }
+
+    public function editAllowance(Allowance $allowance)
+    {
+        return view('finance-account/allowance-edit', [
+            'page_title' => self::$page_title . ' - Edit Allowance',
+            'active_page' => 'allowances',
+            'uri_segments' => explode('/', $this->uri),
+            'app_version' => config('app.app_version'),
+            'allowance' => $allowance,
+            'gradeLevels' => SalaryStructure::gradeLevels(),
+        ]);
+    }
+
+    public function updateAllowance(Request $request, Allowance $allowance)
+    {
+        $data = $this->allowanceInput($request);
+        $this->guardAllowanceDuplicate($data, $allowance->id);
+
+        $allowance->update($data);
+
+        return redirect()->route('allowances')
+            ->with('status', "{$data['type']} allowance for grade level {$data['grade_level']} updated.");
+    }
+
+    public function removeAllowance(Allowance $allowance)
+    {
+        $allowance->delete();
+
+        return redirect()->route('allowances')
+            ->with('status', "{$allowance->type} allowance for grade level {$allowance->grade_level} removed.");
     }
 
     public function loansAdvances()

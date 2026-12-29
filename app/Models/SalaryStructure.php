@@ -16,6 +16,23 @@ class SalaryStructure extends Model
     /** The steps within a grade level. */
     public const STEPS = 15;
 
+    /** Grade levels the salary scale has no row for. */
+    public const SKIPPED_GRADE_LEVELS = [11];
+
+    /**
+     * The grade levels a salary scale is set for: the officer's range, less
+     * the ones that do not exist on the scale.
+     *
+     * @return array<int, int>
+     */
+    public static function gradeLevels(): array
+    {
+        return array_values(array_diff(
+            range(BasicInformation::GRADE_LEVELS[0], BasicInformation::GRADE_LEVELS[1]),
+            self::SKIPPED_GRADE_LEVELS,
+        ));
+    }
+
     protected $fillable = ['name', 'effective_from', 'description', 'is_current', 'made_current_at', 'created_by'];
 
     protected $casts = [
